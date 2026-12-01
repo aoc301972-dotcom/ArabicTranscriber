@@ -48,7 +48,7 @@ except Exception:
     pass
 
 APP_TITLE = "مُفرِّغ — تفريغ وتحليل المحاورات الصوتية العربية"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 AUDIO_TYPES = [
     ("ملفات صوت وفيديو", "*.mp3 *.wav *.m4a *.ogg *.opus *.flac *.aac *.wma *.amr *.mp4 *.mkv *.mov *.avi *.webm *.3gp"),
@@ -205,6 +205,18 @@ class Engine:
                                           cpu_threads=os.cpu_count() or 4)
             else:
                 raise
+        if device == "cuda":
+            # اختبار فعلي لكرت الشاشة: مكتبات NVIDIA (cuBLAS/cuDNN) لا تُحمَّل إلا عند أول تفريغ
+            try:
+                import numpy as np
+                test_segs, _ = self.model.transcribe(np.zeros(16000, dtype=np.float32), language="ar",
+                                                     vad_filter=False, beam_size=1)
+                list(test_segs)
+                log("كرت الشاشة يعمل ✓")
+            except Exception as e:
+                log(f"كرت الشاشة غير جاهز ({e}) — سيتم استخدام المعالج.")
+                self.model = WhisperModel(model_path, device="cpu", compute_type="int8",
+                                          cpu_threads=os.cpu_count() or 4)
         self.model_key = key
         log("تم تحميل النموذج ✓")
 
