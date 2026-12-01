@@ -6,6 +6,25 @@
 """
 import os
 import sys
+
+# يجب ضبط هذه الإعدادات قبل استيراد huggingface_hub
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")            # تنزيل عادي عبر HTTP (أكثر ثباتاً داخل exe)
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")  # لا توجد نافذة أوامر لعرض أشرطة التقدم
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "30")
+os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "60")
+# البرامج ذات الواجهة (بدون نافذة أوامر) ليس لها stdout/stderr — نوجّهها إلى ملف سجل
+if sys.stdout is None or sys.stderr is None:
+    try:
+        _logdir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ArabicTranscriber")
+        os.makedirs(_logdir, exist_ok=True)
+        _f = open(os.path.join(_logdir, "debug.log"), "a", encoding="utf-8", buffering=1)
+    except Exception:
+        _f = open(os.devnull, "w")
+    if sys.stdout is None:
+        sys.stdout = _f
+    if sys.stderr is None:
+        sys.stderr = _f
 import re
 import json
 import time
@@ -29,7 +48,7 @@ except Exception:
     pass
 
 APP_TITLE = "مُفرِّغ — تفريغ وتحليل المحاورات الصوتية العربية"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 
 AUDIO_TYPES = [
     ("ملفات صوت وفيديو", "*.mp3 *.wav *.m4a *.ogg *.opus *.flac *.aac *.wma *.amr *.mp4 *.mkv *.mov *.avi *.webm *.3gp"),
@@ -158,7 +177,7 @@ class Engine:
         self.model = None
         self.model_key = None
 
-    def load(self, name, use_gpu, log):
+    def load(self, name, use_gpu, log, progress=None):
         key = (name, use_gpu)
         if self.model is not None and self.model_key == key:
             return
@@ -174,20 +193,92 @@ class Engine:
                     log("لم يتم العثور على كرت شاشة NVIDIA مدعوم — سيتم استخدام المعالج.")
             except Exception:
                 pass
-        log(f"تحميل النموذج «{name}» على {'كرت الشاشة' if device == 'cuda' else 'المعالج'}… "
-            f"(أول مرة يتم تنزيله من الإنترنت وقد يستغرق عدة دقائق)")
+        model_path = name if os.path.isdir(name) else self.download(name, log, progress)
+        log(f"تحميل النموذج «{name}» على {'كرت الشاشة' if device == 'cuda' else 'المعالج'}…")
         try:
-            self.model = WhisperModel(name, device=device, compute_type=compute,
-                                      download_root=MODELS_DIR, cpu_threads=os.cpu_count() or 4)
+            self.model = WhisperModel(model_path, device=device, compute_type=compute,
+                                      cpu_threads=os.cpu_count() or 4)
         except Exception as e:
             if device == "cuda":
                 log(f"تعذر التشغيل على كرت الشاشة ({e}) — التحويل إلى المعالج.")
-                self.model = WhisperModel(name, device="cpu", compute_type="int8",
-                                          download_root=MODELS_DIR, cpu_threads=os.cpu_count() or 4)
+                self.model = WhisperModel(model_path, device="cpu", compute_type="int8",
+                                          cpu_threads=os.cpu_count() or 4)
             else:
                 raise
         self.model_key = key
         log("تم تحميل النموذج ✓")
+
+    PATTERNS = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+
+    def download(self, name, log, progress=None):
+        """تنزيل النموذج مع عرض التقدم بالميغابايت، أو استخدامه مباشرة إن كان موجوداً."""
+        import fnmatch
+        import huggingface_hub
+        try:
+            from faster_whisper.utils import _MODELS
+        except Exception:
+            _MODELS = {}
+        repo = _MODELS.get(name, name)
+        os.makedirs(MODELS_DIR, exist_ok=True)
+        # 1) موجود مسبقاً؟
+        try:
+            path = huggingface_hub.snapshot_download(repo, cache_dir=MODELS_DIR, allow_patterns=self.PATTERNS,
+                                                     local_files_only=True)
+            if os.path.exists(os.path.join(path, "model.bin")):
+                log("النموذج موجود على الجهاز ✓")
+                return path
+        except Exception:
+            pass
+        # 2) الحجم الكلي
+        total = 0
+        try:
+            info = huggingface_hub.HfApi().model_info(repo, files_metadata=True)
+            for f in info.siblings:
+                if any(fnmatch.fnmatch(f.rfilename, p) for p in self.PATTERNS):
+                    total += f.size or 0
+        except Exception as e:
+            log(f"تعذر الاتصال بموقع النماذج: {e}")
+            raise RuntimeError("تعذر الاتصال بالإنترنت لتنزيل النموذج. تأكد من الاتصال، "
+                               "أو أن جدار الحماية/برنامج الحماية لا يمنع البرنامج من الوصول إلى huggingface.co")
+        log(f"بدء تنزيل النموذج ({total / 1e9:.2f} GB) من huggingface.co — مرة واحدة فقط")
+        repo_dir = os.path.join(MODELS_DIR, "models--" + repo.replace("/", "--"))
+        result = {}
+
+        def worker():
+            try:
+                result["path"] = huggingface_hub.snapshot_download(repo, cache_dir=MODELS_DIR,
+                                                                   allow_patterns=self.PATTERNS)
+            except Exception as e:
+                result["error"] = e
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        last_size, last_change, last_log = -1, time.time(), 0
+        while t.is_alive():
+            t.join(1.0)
+            size = 0
+            for root, _, files in os.walk(repo_dir):
+                for fn in files:
+                    try:
+                        size += os.path.getsize(os.path.join(root, fn))
+                    except OSError:
+                        pass
+            now = time.time()
+            if size != last_size:
+                last_size, last_change = size, now
+            pct = (100.0 * size / total) if total else 0
+            if progress:
+                progress(min(pct, 99.9), f"تنزيل النموذج: {size / 1e6:,.0f} من {total / 1e6:,.0f} MB ({pct:.0f}%)")
+            if now - last_log > 15:
+                log(f"تم تنزيل {size / 1e6:,.0f} MB من {total / 1e6:,.0f} MB")
+                last_log = now
+            if now - last_change > 180:
+                raise RuntimeError("توقف التنزيل لأكثر من 3 دقائق. تحقق من الإنترنت ثم أعد المحاولة "
+                                   "(سيكمل التنزيل من حيث توقف).")
+        if "error" in result:
+            raise result["error"]
+        log("اكتمل تنزيل النموذج ✓")
+        return result["path"]
 
     def transcribe(self, path, dialect, opts, progress, log, stop_event):
         prompt = DIALECTS.get(dialect, DIALECTS["تلقائي (عربي عام)"])
@@ -619,7 +710,10 @@ class App(tk.Tk):
         log = lambda m: self.q.put(("log", m))
         try:
             self.q.put(("status", "جارٍ تحميل النموذج…"))
-            self.engine.load(model, gpu, log)
+            def dl_progress(pct, msg):
+                self.q.put(("progress", pct))
+                self.q.put(("status", msg))
+            self.engine.load(model, gpu, log, dl_progress)
             for idx, path in enumerate(files, 1):
                 if self.stop_event.is_set():
                     break
