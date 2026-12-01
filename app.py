@@ -7,6 +7,17 @@
 import os
 import sys
 
+# مكتبات NVIDIA (cuBLAS / cuDNN) المضمّنة مع البرنامج لتشغيل كرت الشاشة
+if sys.platform == "win32":
+    _base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    _nv = os.path.join(_base, "nvidia_dlls")
+    if os.path.isdir(_nv):
+        os.environ["PATH"] = _nv + os.pathsep + os.environ.get("PATH", "")
+        try:
+            os.add_dll_directory(_nv)
+        except Exception:
+            pass
+
 # يجب ضبط هذه الإعدادات قبل استيراد huggingface_hub
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")            # تنزيل عادي عبر HTTP (أكثر ثباتاً داخل exe)
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")  # لا توجد نافذة أوامر لعرض أشرطة التقدم
@@ -48,7 +59,7 @@ except Exception:
     pass
 
 APP_TITLE = "مُفرِّغ — تفريغ وتحليل المحاورات الصوتية العربية"
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.1.0"
 
 AUDIO_TYPES = [
     ("ملفات صوت وفيديو", "*.mp3 *.wav *.m4a *.ogg *.opus *.flac *.aac *.wma *.amr *.mp4 *.mkv *.mov *.avi *.webm *.3gp"),
