@@ -1,4 +1,6 @@
 faster-whisper==1.1.1
+huggingface_hub>=0.23,<1.0
+requests>=2.31
 sounddevice>=0.4.6
 numpy<2.3
 python-docx>=1.1.0
