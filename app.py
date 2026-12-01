@@ -18,8 +18,18 @@ import traceback
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+# استيراد صريح لمكتبات التنزيل حتى تضمّها أداة البناء PyInstaller داخل ملف exe
+try:
+    import requests, urllib3, certifi, idna, charset_normalizer  # noqa: F401
+    import huggingface_hub, huggingface_hub.file_download, huggingface_hub.utils  # noqa: F401
+    import tqdm, tqdm.auto, filelock, yaml, packaging, fsspec  # noqa: F401
+    import tokenizers, av, onnxruntime, ctranslate2, faster_whisper  # noqa: F401
+    import faster_whisper.transcribe, faster_whisper.vad, faster_whisper.audio  # noqa: F401
+except Exception:
+    pass
+
 APP_TITLE = "مُفرِّغ — تفريغ وتحليل المحاورات الصوتية العربية"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 AUDIO_TYPES = [
     ("ملفات صوت وفيديو", "*.mp3 *.wav *.m4a *.ogg *.opus *.flac *.aac *.wma *.amr *.mp4 *.mkv *.mov *.avi *.webm *.3gp"),
@@ -440,7 +450,7 @@ class App(tk.Tk):
         body = ttk.Frame(self, padding=(10, 0, 10, 10))
         body.pack(fill="both", expand=True)
 
-        side = ttk.Frame(body, width=330)
+        side = ttk.Frame(body, width=360)
         side.pack(side="right", fill="y", padx=(10, 0))
         side.pack_propagate(False)
 
@@ -461,11 +471,11 @@ class App(tk.Tk):
         sf = ttk.LabelFrame(side, text=" الإعدادات ", padding=8)
         sf.pack(fill="x", pady=8)
 
-        ttk.Label(sf, text="اللهجة:", anchor="e").pack(fill="x")
+        ttk.Label(sf, text="اللهجة", anchor="e").pack(fill="x")
         self.dialect = tk.StringVar(value=self.settings.get("dialect", "تلقائي (عربي عام)"))
         ttk.Combobox(sf, textvariable=self.dialect, values=list(DIALECTS), state="readonly", justify="right").pack(fill="x")
 
-        ttk.Label(sf, text="النموذج (أو اسم نموذج من HuggingFace):", anchor="e").pack(fill="x", pady=(6, 0))
+        ttk.Label(sf, text="نموذج التعرف على الكلام", anchor="e").pack(fill="x", pady=(6, 0))
         self.model_var = tk.StringVar(value=self.settings.get("model", "large-v3-turbo"))
         cb = ttk.Combobox(sf, textvariable=self.model_var, values=MODEL_CHOICES, justify="right")
         cb.pack(fill="x")
@@ -474,7 +484,7 @@ class App(tk.Tk):
         self.model_var.trace_add("write", lambda *a: self.model_note.config(text=MODEL_NOTES.get(self.model_var.get(), "نموذج مخصص")))
         self.model_note.config(text=MODEL_NOTES.get(self.model_var.get(), "نموذج مخصص"))
 
-        ttk.Label(sf, text="كلمات/أسماء خاصة لتحسين الدقة (اختياري):", anchor="e").pack(fill="x", pady=(6, 0))
+        ttk.Label(sf, text="أسماء ومصطلحات خاصة (اختياري)", anchor="e").pack(fill="x", pady=(6, 0))
         self.custom_words = tk.StringVar(value=self.settings.get("custom_words", ""))
         ttk.Entry(sf, textvariable=self.custom_words, justify="right").pack(fill="x")
 
@@ -482,12 +492,12 @@ class App(tk.Tk):
         row.pack(fill="x", pady=(6, 0))
         self.pause_gap = tk.DoubleVar(value=self.settings.get("pause_gap", 1.5))
         ttk.Spinbox(row, from_=0.3, to=10, increment=0.1, textvariable=self.pause_gap, width=6).pack(side="left")
-        ttk.Label(row, text="فصل الفقرات عند وقفة (ثانية):", anchor="e").pack(side="right")
+        ttk.Label(row, text="فصل الفقرات بعد وقفة بالثواني", anchor="e").pack(side="right")
 
         self.use_gpu = tk.BooleanVar(value=self.settings.get("gpu", True))
-        ttk.Checkbutton(sf, text="استخدام كرت الشاشة NVIDIA إن وُجد", variable=self.use_gpu).pack(anchor="e", pady=(6, 0))
+        ttk.Checkbutton(sf, text="استخدام كرت الشاشة إن وُجد", variable=self.use_gpu).pack(anchor="e", pady=(6, 0))
         self.vad = tk.BooleanVar(value=self.settings.get("vad", True))
-        ttk.Checkbutton(sf, text="تجاهل فترات الصمت والضوضاء (VAD)", variable=self.vad).pack(anchor="e")
+        ttk.Checkbutton(sf, text="تجاهل فترات الصمت والضوضاء", variable=self.vad).pack(anchor="e")
         self.show_ts = tk.BooleanVar(value=self.settings.get("ts", True))
         ttk.Checkbutton(sf, text="إظهار التوقيت في النص", variable=self.show_ts, command=self.render).pack(anchor="e")
         self.autosave = tk.BooleanVar(value=self.settings.get("autosave", True))
