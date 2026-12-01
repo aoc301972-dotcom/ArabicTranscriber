@@ -24,6 +24,14 @@ jobs:
           --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime
           --collect-all av --collect-all tokenizers --collect-all _sounddevice_data
           --collect-data docx app.py
+      - name: Add NVIDIA GPU libraries
+        run: |
+          pip install "nvidia-cublas-cu12==12.*" "nvidia-cudnn-cu12==9.*"
+          $nv = python -c "import nvidia, os; print(list(nvidia.__path__)[0])"
+          $dst = "dist/ArabicTranscriber/_internal/nvidia_dlls"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Get-ChildItem -Path $nv -Recurse -Filter *.dll | Copy-Item -Destination $dst -Force
+          Get-ChildItem $dst | Select-Object Name, Length
       - name: Build installer
         run: |
           choco install innosetup -y --no-progress
@@ -32,7 +40,4 @@ jobs:
         with:
           name: ArabicTranscriber_Setup
           path: Output/ArabicTranscriber_Setup.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ArabicTranscriber_Portable
-          path: dist/ArabicTranscriber
+          compression-level: 0
