@@ -25,7 +25,8 @@ pip install -r requirements.txt || (echo [خطأ] فشل تثبيت المكتب
 
 pyinstaller --noconfirm --clean --windowed ^
   --name ArabicTranscriber ^
-  --icon icon.ico --add-data "icon.ico;." ^
+  --icon icon.ico --add-data "icon.ico;." --add-data "index.html;." ^
+  --collect-all webview --collect-all clr_loader --collect-all pythonnet --hidden-import clr ^
   --collect-all faster_whisper ^
   --collect-all ctranslate2 ^
   --collect-all onnxruntime ^
@@ -34,6 +35,10 @@ pyinstaller --noconfirm --clean --windowed ^
   --collect-all _sounddevice_data ^
   --collect-data docx ^
   app.py || (echo [خطأ] فشل البناء & pause & exit /b 1)
+
+echo إضافة مكتبات NVIDIA لتشغيل كرت الشاشة...
+pip install "nvidia-cublas-cu12==12.*" "nvidia-cudnn-cu12==9.*"
+powershell -NoProfile -Command "$nv = python -c 'import nvidia, os; print(list(nvidia.__path__)[0])'; $dst='dist/ArabicTranscriber/_internal/nvidia_dlls'; New-Item -ItemType Directory -Force -Path $dst | Out-Null; Get-ChildItem -Path $nv -Recurse -Filter *.dll | Copy-Item -Destination $dst -Force"
 
 echo.
 echo تم! البرنامج موجود في:  dist\ArabicTranscriber\ArabicTranscriber.exe

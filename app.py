@@ -45,8 +45,11 @@ import threading
 import datetime
 import collections
 import traceback
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+import hashlib
+import functools
+import mimetypes
+import socket
+import uuid
 
 # استيراد صريح لمكتبات التنزيل حتى تضمّها أداة البناء PyInstaller داخل ملف exe
 try:
@@ -58,8 +61,8 @@ try:
 except Exception:
     pass
 
-APP_TITLE = "مُفرِّغ — تفريغ وتحليل المحاورات الصوتية العربية"
-APP_VERSION = "1.1.0"
+APP_TITLE = "مُفرِّغ"
+APP_VERSION = "2.0.0"
 
 AUDIO_TYPES = [
     ("ملفات صوت وفيديو", "*.mp3 *.wav *.m4a *.ogg *.opus *.flac *.aac *.wma *.amr *.mp4 *.mkv *.mov *.avi *.webm *.3gp"),
@@ -180,6 +183,94 @@ def save_settings(d):
             json.dump(d, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------- الصوت
+SR = 16000
+
+
+def load_audio(path):
+    """فك ترميز أي ملف صوت/فيديو إلى عينات 16 كيلوهرتز أحادية."""
+    try:
+        from faster_whisper.audio import decode_audio
+        return decode_audio(path, sampling_rate=SR)
+    except ImportError:
+        import numpy as np
+        with wave.open(path, "rb") as w:   # بديل للاختبار: ملفات WAV فقط
+            data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+            ch, rate = w.getnchannels(), w.getframerate()
+        if ch > 1:
+            data = data.reshape(-1, ch).mean(axis=1)
+        if rate != SR:
+            idx = np.linspace(0, len(data) - 1, int(len(data) * SR / rate)).astype(int)
+            data = data[idx]
+        return data
+
+
+def media_duration(path):
+    try:
+        import av
+        with av.open(path) as c:
+            if c.duration:
+                return c.duration / 1e6
+            st = next((s for s in c.streams if s.type == "audio"), None)
+            if st is not None and st.duration and st.time_base:
+                return float(st.duration * st.time_base)
+    except Exception:
+        pass
+    try:
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / w.getframerate()
+    except Exception:
+        return 0.0
+
+
+# ---------------------------------------------------------------- قاموس التصحيح
+DEFAULT_GLOSSARY = [
+    ["صلى الله عليه و سلم", "صلى الله عليه وسلم"],
+    ["انشاء الله", "إن شاء الله"],
+    ["ان شاء الله", "إن شاء الله"],
+    ["سبحانه و تعالى", "سبحانه وتعالى"],
+    ["رضي الله عنهو", "رضي الله عنه"],
+    ["بسم الله الرحمان الرحيم", "بسم الله الرحمن الرحيم"],
+    ["لا إله الا الله", "لا إله إلا الله"],
+    ["ابن تيميه", "ابن تيمية"],
+    ["ابن القيم الجوزيه", "ابن قيم الجوزية"],
+    ["الاخضري", "الأخضري"],
+]
+DEFAULT_TERMS = "صلى الله عليه وسلم، رضي الله عنه، رحمه الله، تعالى، ابن تيمية، ابن القيم، البخاري، مسلم، النووي، ابن حجر، الأخضري، الإسناد، الحديث، الفقه"
+_TASH = "[\u064B-\u065F\u0670\u0640]*"
+_LETTER = {"ا": "[اأإآٱ]", "أ": "[اأإآٱ]", "إ": "[اأإآٱ]", "آ": "[اأإآٱ]", "ي": "[يى]", "ى": "[يى]", "ه": "[هة]", "ة": "[هة]"}
+
+
+def _glossary_rx(src):
+    src = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", src.strip())
+    parts = []
+    for ch in src:
+        if ch.isspace():
+            parts.append(r"\s+")
+        else:
+            parts.append(_LETTER.get(ch, re.escape(ch)) + _TASH)
+    return re.compile(r"(?<![\w\u0600-\u06FF])" + "".join(parts) + r"(?![\w\u0600-\u06FF])")
+
+
+def apply_glossary(text, rules):
+    n = 0
+    for frm, to in rules or []:
+        if not frm or not frm.strip() or to is None:
+            continue
+        try:
+            cnt = [0]
+
+            def rep(m, to=to):
+                if m.group(0) != to:
+                    cnt[0] += 1
+                return to
+            text = _glossary_rx(frm).sub(rep, text)
+            n += cnt[0]
+        except re.error:
+            pass
+    return text, n
 
 
 # ---------------------------------------------------------------- محرك التفريغ
@@ -303,12 +394,23 @@ class Engine:
         log("اكتمل تنزيل النموذج ✓")
         return result["path"]
 
-    def transcribe(self, path, dialect, opts, progress, log, stop_event):
+    def transcribe(self, path, dialect, opts, progress, log, stop_event, start=None, end=None):
         prompt = DIALECTS.get(dialect, DIALECTS["تلقائي (عربي عام)"])
-        if opts.get("custom_words"):
-            prompt += " " + opts["custom_words"]
+        if opts.get("terms"):
+            prompt += " " + opts["terms"]
+        prompt = prompt[:700]
+        source, offset = path, 0.0
+        if start or end:
+            audio = load_audio(path)
+            total = len(audio) / SR
+            s = max(0.0, float(start or 0))
+            e = min(total, float(end)) if end else total
+            if e - s < 0.5:
+                raise RuntimeError("المقطع المحدد قصير جداً أو خارج مدة الملف")
+            source, offset = audio[int(s * SR):int(e * SR)], s
+            log(f"تفريغ المقطع من {fmt_ts(s)} إلى {fmt_ts(e)} فقط")
         segments_iter, info = self.model.transcribe(
-            path,
+            source,
             language="ar",
             task="transcribe",
             beam_size=opts.get("beam", 5),
@@ -320,7 +422,7 @@ class Engine:
             no_speech_threshold=0.6,
         )
         duration = info.duration or 0.0
-        log(f"مدة الملف: {fmt_ts(duration)}")
+        log(f"مدة {'المقطع' if offset or end else 'الملف'}: {fmt_ts(duration)}")
         segs = []
         for s in segments_iter:
             if stop_event.is_set():
@@ -330,10 +432,33 @@ class Engine:
             if not text:
                 continue
             conf = max(0.0, min(1.0, 1.0 + (s.avg_logprob or 0) / 1.5))
-            segs.append({"start": s.start, "end": s.end, "text": text, "confidence": round(conf, 2)})
+            segs.append({"start": round(s.start + offset, 2), "end": round(s.end + offset, 2), "text": text, "confidence": round(conf, 2)})
             if duration:
                 progress(min(100.0, 100.0 * s.end / duration), segs[-1])
         return segs, duration
+
+
+class FakeEngine(Engine):
+    """محرك تجريبي لاختبار الواجهة دون نموذج (MUFARRIGH_FAKE=1)."""
+    def load(self, name, use_gpu, log, progress=None):
+        log("محرك تجريبي")
+
+    def transcribe(self, path, dialect, opts, progress, log, stop_event, start=None, end=None):
+        audio = load_audio(path)
+        total = len(audio) / SR
+        s = float(start or 0)
+        e = min(total, float(end)) if end else total
+        words = "قال الشيخ رحمه الله إن العلم صلى الله عليه و سلم انشاء الله نبدأ الدرس في باب الطهارة وهو من أهم الأبواب".split()
+        segs, t, i = [], s, 0
+        while t < e - 0.5 and not stop_event.is_set():
+            d = min(3.0 + (i % 3), e - t)
+            txt = " ".join(words[(i * 4) % len(words):(i * 4) % len(words) + 6])
+            segs.append({"start": round(t, 2), "end": round(t + d - (1.8 if i % 4 == 3 else 0.2), 2), "text": txt, "confidence": 0.4 if i % 5 == 2 else 0.9})
+            progress(100 * (t + d - s) / max(0.1, e - s), segs[-1])
+            t += d
+            i += 1
+            time.sleep(0.05)
+        return segs, e - s
 
 
 # ---------------------------------------------------------------- التحليل
@@ -401,83 +526,177 @@ def analysis_report(a, name=""):
 
 
 # ---------------------------------------------------------------- التصدير
-def export_txt(path, results, with_ts=True):
+def paragraphs(segs, gap):
+    """الفقرات كما تظهر في المحرر: تبدأ فقرة جديدة بعد وقفة طويلة، أو حيث اختار المستخدم، وتُدمج حيث ألغى ذلك."""
+    out, prev = [], None
+    for s in segs:
+        if not s["text"].strip():
+            continue
+        brk = prev is None or (s["start"] - prev["end"] >= gap)
+        if s.get("para") is True:
+            brk = True
+        elif s.get("para") is False and prev is not None:
+            brk = False
+        if brk:
+            out.append({"start": s["start"], "end": s["end"], "text": s["text"], "parts": [s]})
+        else:
+            out[-1]["end"] = s["end"]
+            out[-1]["text"] += " " + s["text"]
+            out[-1]["parts"].append(s)
+        prev = s
+    return out
+
+
+def _turns(r, gap):
+    return paragraphs(r["segments"], gap)
+
+
+def _range_label(r):
+    if r.get("start") or r.get("end"):
+        return f"المقطع من {fmt_ts(r.get('start') or 0)} إلى {fmt_ts(r.get('end') or r.get('duration') or 0)}"
+    return ""
+
+
+def export_txt(path, results, with_ts=True, gap=1.5, with_report=True):
     with open(path, "w", encoding="utf-8-sig") as f:
         for r in results:
-            f.write(f"### {r['name']}\n\n")
-            for t in r["turns"]:
+            f.write(f"### {r['title'] or r['name']}\n")
+            if _range_label(r):
+                f.write(_range_label(r) + "\n")
+            f.write("\n")
+            for t in _turns(r, gap):
                 f.write((f"[{fmt_ts(t['start'])} - {fmt_ts(t['end'])}] " if with_ts else "") + t["text"] + "\n\n")
-            f.write(analysis_report(r["analysis"], r["name"]) + "\n\n")
+            if with_report:
+                f.write(analysis_report(analyze(r["segments"], r["duration"]), r["name"]) + "\n\n")
 
 
-def export_srt(path, results):
+def export_srt(path, results, **_):
     with open(path, "w", encoding="utf-8-sig") as f:
         i = 1
         for r in results:
             for s in r["segments"]:
+                if not s["text"].strip():
+                    continue
                 f.write(f"{i}\n{fmt_ts(s['start'], True)} --> {fmt_ts(s['end'], True)}\n‫{s['text']}‬\n\n")
                 i += 1
 
 
-def export_json(path, results):
+def export_json(path, results, gap=1.5, **_):
     out = []
     for r in results:
-        a = dict(r["analysis"])
+        a = analyze(r["segments"], r["duration"])
         a["low_conf"] = [s["text"] for s in a["low_conf"]]
-        out.append({"file": r["name"], "segments": r["segments"],
-                    "turns": [{k: v for k, v in t.items() if k != "parts"} for t in r["turns"]],
-                    "analysis": a})
+        out.append({"file": r["name"], "title": r.get("title"), "speaker": r.get("speaker"), "range": [r.get("start"), r.get("end")],
+                    "segments": r["segments"], "paragraphs": [{k: v for k, v in t.items() if k != "parts"} for t in _turns(r, gap)], "analysis": a})
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
 
 
-def export_docx(path, results):
+def export_docx(path, results, with_ts=False, gap=1.5, with_report=True, font="Noto Naskh Arabic", size=15, meta=True):
+    """ملف Word منسق: عنوان بنمط «عنوان 1» (تتعرف عليه مكتبة الباحث)، وبيانات، وفقرات، وتقرير اختياري."""
     from docx import Document
-    from docx.shared import Pt, RGBColor
+    from docx.shared import Pt, RGBColor, Cm
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml.ns import qn
     from docx.oxml import OxmlElement
 
-    def rtl(p):
-        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    def rtl(p, align=WD_ALIGN_PARAGRAPH.JUSTIFY):
+        p.alignment = align
         pPr = p._p.get_or_add_pPr()
         b = OxmlElement("w:bidi")
         b.set(qn("w:val"), "1")
         pPr.append(b)
         return p
 
-    def run(p, text, bold=False, color=None, size=13):
+    def run(p, text, bold=False, color=None, sz=None, f=None):
         r = p.add_run(text)
         r.bold = bold
-        r.font.size = Pt(size)
-        r.font.name = "Arial"
+        r.font.size = Pt(sz or size)
+        r.font.name = f or font
         rPr = r._r.get_or_add_rPr()
-        rtl_el = OxmlElement("w:rtl")
-        rtl_el.set(qn("w:val"), "1")
-        rPr.append(rtl_el)
+        el = OxmlElement("w:rtl")
+        el.set(qn("w:val"), "1")
+        rPr.append(el)
         fonts = rPr.find(qn("w:rFonts"))
         if fonts is None:
             fonts = OxmlElement("w:rFonts")
             rPr.append(fonts)
-        fonts.set(qn("w:cs"), "Arial")
+        for k in ("w:ascii", "w:hAnsi", "w:cs"):
+            fonts.set(qn(k), f or font)
+        if bold:
+            bcs = OxmlElement("w:bCs")
+            rPr.append(bcs)
+        szcs = OxmlElement("w:szCs")
+        szcs.set(qn("w:val"), str(int((sz or size) * 2)))
+        rPr.append(szcs)
         if color:
             r.font.color.rgb = RGBColor(*color)
         return r
 
     doc = Document()
-    for r in results:
-        h = rtl(doc.add_paragraph())
-        run(h, f"تفريغ: {r['name']}", bold=True, size=16)
-        for t in r["turns"]:
+    sec = doc.sections[0]
+    sec.right_margin = sec.left_margin = Cm(2.2)
+    try:
+        sec._sectPr.append(OxmlElement("w:bidi"))
+    except Exception:
+        pass
+    st = doc.styles["Normal"]
+    st.font.name = font
+    st.font.size = Pt(size)
+    st.paragraph_format.space_after = Pt(8)
+    st.paragraph_format.line_spacing = 1.5
+    for i, r in enumerate(results):
+        h = doc.add_heading(level=1)
+        rtl(h, WD_ALIGN_PARAGRAPH.CENTER)
+        run(h, r.get("title") or os.path.splitext(r["name"])[0], bold=True, sz=size + 7, color=(0x3B, 0x4A, 0x1C))
+        if meta:
+            a = analyze(r["segments"], r["duration"])
+            bits = []
+            if r.get("speaker"):
+                bits.append(f"المتحدث: {r['speaker']}")
+            bits.append(f"الملف: {r['name']}")
+            if _range_label(r):
+                bits.append(_range_label(r))
+            bits.append(f"المدة: {fmt_ts(r['duration'])}")
+            bits.append(f"تاريخ التفريغ: {datetime.date.today():%Y-%m-%d}")
+            p = rtl(doc.add_paragraph(), WD_ALIGN_PARAGRAPH.CENTER)
+            run(p, " • ".join(bits), sz=max(10, size - 4), color=(0x6B, 0x64, 0x50))
+        for t in _turns(r, gap):
             p = rtl(doc.add_paragraph())
-            run(p, f"[{fmt_ts(t['start'])}] ", color=(0x80, 0x80, 0x80), size=10)
+            if with_ts:
+                run(p, f"[{fmt_ts(t['start'])}] ", sz=max(9, size - 5), color=(0x8A, 0x64, 0x17))
             run(p, t["text"])
-        p = rtl(doc.add_paragraph())
-        run(p, "تقرير التحليل", bold=True, size=14)
-        for line in analysis_report(r["analysis"], r["name"]).splitlines()[1:]:
-            run(rtl(doc.add_paragraph()), line, size=11)
-        doc.add_page_break()
+        if with_report:
+            h2 = doc.add_heading(level=2)
+            rtl(h2, WD_ALIGN_PARAGRAPH.RIGHT)
+            run(h2, "تقرير التحليل", bold=True, sz=size + 2, color=(0x3B, 0x4A, 0x1C))
+            for line in analysis_report(analyze(r["segments"], r["duration"]), r["name"]).splitlines()[1:]:
+                run(rtl(doc.add_paragraph(), WD_ALIGN_PARAGRAPH.RIGHT), line.strip(), sz=max(10, size - 3))
+        if i < len(results) - 1:
+            doc.add_page_break()
+    doc.core_properties.title = results[0].get("title") or results[0]["name"] if results else ""
+    doc.core_properties.author = (results[0].get("speaker") or "") if results else ""
     doc.save(path)
+
+
+def safe_name(n):
+    n = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(n or "")).strip().strip(".")
+    return n[:150] or "تفريغ"
+
+
+def maktaba_inbox():
+    d = os.path.join(os.path.expanduser("~"), "Documents", "مكتبة الباحث - تفريغات")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def maktaba_exe():
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.path.join(os.environ.get("LOCALAPPDATA") or "", "Programs")):
+        if base:
+            p = os.path.join(base, "Maktaba", "Maktaba.exe")
+            if os.path.isfile(p):
+                return p
+    return None
 
 
 # ---------------------------------------------------------------- التسجيل من المايكروفون
@@ -486,13 +705,19 @@ class Recorder:
         self.frames = []
         self.stream = None
         self.start_time = 0
+        self.level = 0.0
 
     def start(self):
         import sounddevice as sd
+        import numpy as np
         self.frames = []
 
         def cb(indata, frames, t, status):
             self.frames.append(indata.copy())
+            try:
+                self.level = float(np.abs(indata).mean()) / 3000.0
+            except Exception:
+                pass
 
         self.stream = sd.InputStream(samplerate=16000, channels=1, dtype="int16", callback=cb)
         self.stream.start()
@@ -517,378 +742,643 @@ class Recorder:
         return path
 
 
-# ---------------------------------------------------------------- الواجهة
-class App(tk.Tk):
+# ---------------------------------------------------------------- خادم الصوت المحلي (للتشغيل داخل المحرر)
+def free_port():
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class MediaServer:
+    """يقدّم ملفات الصوت المحلية للواجهة مع دعم التقديم والتأخير (Range)."""
     def __init__(self):
-        super().__init__()
-        self.title(f"{APP_TITLE}  v{APP_VERSION}")
-        self.geometry("1100x760")
-        self.minsize(900, 600)
+        from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+        self.files = {}
+        srv = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                key = self.path.split("/")[-1].split("?")[0]
+                p = srv.files.get(key)
+                if not p or not os.path.isfile(p):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                size = os.path.getsize(p)
+                ctype = mimetypes.guess_type(p)[0] or "application/octet-stream"
+                if ctype.startswith("video/"):
+                    ctype = "audio/" + ctype.split("/")[1]
+                rng = self.headers.get("Range")
+                a, b = 0, size - 1
+                if rng and rng.startswith("bytes="):
+                    x, _, y = rng[6:].partition("-")
+                    a = int(x) if x else 0
+                    b = int(y) if y else size - 1
+                    b = min(b, size - 1)
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+                else:
+                    self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(b - a + 1))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                try:
+                    with open(p, "rb") as f:
+                        f.seek(a)
+                        left = b - a + 1
+                        while left > 0:
+                            chunk = f.read(min(262144, left))
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                            left -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
+
+        self.port = free_port()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", self.port), H)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def url(self, path, key=None):
+        key = key or hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
+        self.files[key] = path
+        return f"http://127.0.0.1:{self.port}/m/{key}"
+
+
+def preview_wav(path):
+    """نسخة WAV للتشغيل عندما لا يستطيع المتصفح تشغيل الصيغة الأصلية (مثل MKV أو WMA)."""
+    import numpy as np
+    d = os.path.join(data_dir(), "preview")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, hashlib.sha1(path.encode("utf-8")).hexdigest()[:16] + ".wav")
+    if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path):
+        return out
+    audio = load_audio(path)
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
+    return out
+
+
+# ---------------------------------------------------------------- واجهة البرنامج
+def log_file(msg):
+    try:
+        with open(os.path.join(data_dir(), "debug.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(msg) + "\n")
+    except Exception:
+        pass
+
+
+def safe(fn):
+    @functools.wraps(fn)
+    def w(*a, **k):
         try:
-            self.iconbitmap(default=os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "icon.ico"))
-        except Exception:
-            pass
+            return fn(*a, **k)
+        except Exception as e:
+            log_file(traceback.format_exc())
+            return {"__error": str(e) or e.__class__.__name__}
+    return w
 
-        self.engine = Engine()
-        self.recorder = Recorder()
-        self.q = queue.Queue()
-        self.stop_event = threading.Event()
-        self.worker = None
-        self.results = []
-        self.files = []
-        self.settings = load_settings()
 
-        self.font = ("Segoe UI", 11)
-        self.text_font = ("Arial", 14)
-        self._style()
-        self._build()
-        self.after(100, self._poll)
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
+def resource_path(*parts):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, *parts)
 
-    def _style(self):
-        st = ttk.Style(self)
-        try:
-            st.theme_use("vista" if sys.platform == "win32" else "clam")
-        except Exception:
-            pass
-        st.configure(".", font=self.font)
-        st.configure("Accent.TButton", font=("Segoe UI", 11, "bold"))
-        st.configure("Title.TLabel", font=("Segoe UI", 15, "bold"))
 
-    def _build(self):
-        top = ttk.Frame(self, padding=10)
-        top.pack(fill="x")
-        ttk.Label(top, text=APP_TITLE, style="Title.TLabel", anchor="e").pack(fill="x")
+SESSION_FILE = os.path.join(data_dir(), "session.json")
 
-        # ---- لوحة الملفات (يمين)
-        body = ttk.Frame(self, padding=(10, 0, 10, 10))
-        body.pack(fill="both", expand=True)
 
-        side = ttk.Frame(body, width=360)
-        side.pack(side="right", fill="y", padx=(10, 0))
-        side.pack_propagate(False)
+class Api:
+    def __init__(self, dev=False):
+        self._dev = dev
+        self._window = None
+        self._engine = FakeEngine() if os.environ.get("MUFARRIGH_FAKE") else Engine()
+        self._rec = Recorder()
+        self._media = MediaServer()
+        self._files = []       # {id, path, name, size, duration, start, end, status}
+        self._results = []     # {id, fid, name, path, title, speaker, start, end, duration, segments}
+        self._events = []
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._running = False
+        self._settings = load_settings()
+        self._last_dir = None
+        s = self._settings
+        if "glossary" not in s:
+            s["glossary"] = [list(x) for x in DEFAULT_GLOSSARY]
+        if "terms" not in s:
+            s["terms"] = (s.pop("custom_words", "") or "").strip() or DEFAULT_TERMS
+        self._load_session()
 
-        lf = ttk.LabelFrame(side, text=" الملفات ", padding=8)
-        lf.pack(fill="x")
-        btns = ttk.Frame(lf)
-        btns.pack(fill="x")
-        ttk.Button(btns, text="➕ إضافة ملفات", command=self.add_files).pack(side="right", expand=True, fill="x", padx=2)
-        ttk.Button(btns, text="🗑 مسح القائمة", command=self.clear_files).pack(side="right", expand=True, fill="x", padx=2)
-        self.listbox = tk.Listbox(lf, height=7, font=("Segoe UI", 10), justify="right", activestyle="none")
-        self.listbox.pack(fill="x", pady=(6, 0))
+    # ----- عام
+    def _ev(self, kind, val=None):
+        with self._lock:
+            self._events.append([kind, val])
 
-        self.rec_btn = ttk.Button(lf, text="🎙 تسجيل من المايكروفون", command=self.toggle_record)
-        self.rec_btn.pack(fill="x", pady=(6, 0))
-        self.rec_lbl = ttk.Label(lf, text="", anchor="e", foreground="#c0392b")
-        self.rec_lbl.pack(fill="x")
+    @safe
+    def info(self):
+        return {"version": APP_VERSION, "models": MODEL_CHOICES, "model_notes": MODEL_NOTES, "dialects": list(DIALECTS),
+                "models_dir": MODELS_DIR, "maktaba": bool(maktaba_exe()), "inbox": maktaba_inbox() if sys.platform == "win32" else ""}
 
-        sf = ttk.LabelFrame(side, text=" الإعدادات ", padding=8)
-        sf.pack(fill="x", pady=8)
+    @safe
+    def get_settings(self):
+        d = {"dialect": "تلقائي (عربي عام)", "model": "large-v3-turbo", "pause_gap": 1.5, "gpu": True, "vad": True, "ts": True,
+             "autosave": True, "glossary_on": True, "font_size": 21}
+        d.update(self._settings)
+        return d
 
-        ttk.Label(sf, text="اللهجة", anchor="e").pack(fill="x")
-        self.dialect = tk.StringVar(value=self.settings.get("dialect", "تلقائي (عربي عام)"))
-        ttk.Combobox(sf, textvariable=self.dialect, values=list(DIALECTS), state="readonly", justify="right").pack(fill="x")
+    @safe
+    def set_settings(self, d):
+        self._settings.update(d or {})
+        save_settings(self._settings)
+        return True
 
-        ttk.Label(sf, text="نموذج التعرف على الكلام", anchor="e").pack(fill="x", pady=(6, 0))
-        self.model_var = tk.StringVar(value=self.settings.get("model", "large-v3-turbo"))
-        cb = ttk.Combobox(sf, textvariable=self.model_var, values=MODEL_CHOICES, justify="right")
-        cb.pack(fill="x")
-        self.model_note = ttk.Label(sf, text="", anchor="e", foreground="#555", font=("Segoe UI", 9))
-        self.model_note.pack(fill="x")
-        self.model_var.trace_add("write", lambda *a: self.model_note.config(text=MODEL_NOTES.get(self.model_var.get(), "نموذج مخصص")))
-        self.model_note.config(text=MODEL_NOTES.get(self.model_var.get(), "نموذج مخصص"))
-
-        ttk.Label(sf, text="أسماء ومصطلحات خاصة (اختياري)", anchor="e").pack(fill="x", pady=(6, 0))
-        self.custom_words = tk.StringVar(value=self.settings.get("custom_words", ""))
-        ttk.Entry(sf, textvariable=self.custom_words, justify="right").pack(fill="x")
-
-        row = ttk.Frame(sf)
-        row.pack(fill="x", pady=(6, 0))
-        self.pause_gap = tk.DoubleVar(value=self.settings.get("pause_gap", 1.5))
-        ttk.Spinbox(row, from_=0.3, to=10, increment=0.1, textvariable=self.pause_gap, width=6).pack(side="left")
-        ttk.Label(row, text="فصل الفقرات بعد وقفة بالثواني", anchor="e").pack(side="right")
-
-        self.use_gpu = tk.BooleanVar(value=self.settings.get("gpu", True))
-        ttk.Checkbutton(sf, text="استخدام كرت الشاشة إن وُجد", variable=self.use_gpu).pack(anchor="e", pady=(6, 0))
-        self.vad = tk.BooleanVar(value=self.settings.get("vad", True))
-        ttk.Checkbutton(sf, text="تجاهل فترات الصمت والضوضاء", variable=self.vad).pack(anchor="e")
-        self.show_ts = tk.BooleanVar(value=self.settings.get("ts", True))
-        ttk.Checkbutton(sf, text="إظهار التوقيت في النص", variable=self.show_ts, command=self.render).pack(anchor="e")
-        self.autosave = tk.BooleanVar(value=self.settings.get("autosave", True))
-        ttk.Checkbutton(sf, text="حفظ ملف نصي تلقائياً بجانب كل ملف", variable=self.autosave).pack(anchor="e")
-
-        act = ttk.Frame(side)
-        act.pack(fill="x")
-        self.start_btn = ttk.Button(act, text="▶  ابدأ التفريغ", style="Accent.TButton", command=self.start)
-        self.start_btn.pack(fill="x", ipady=6)
-        self.stop_btn = ttk.Button(act, text="⏹  إيقاف", command=self.stop, state="disabled")
-        self.stop_btn.pack(fill="x", pady=(4, 0))
-
-        ef = ttk.LabelFrame(side, text=" تصدير ", padding=8)
-        ef.pack(fill="x", pady=8)
-        g = ttk.Frame(ef)
-        g.pack(fill="x")
-        for i, (label, cmd) in enumerate([("Word", "docx"), ("نص TXT", "txt"), ("ترجمة SRT", "srt"), ("JSON", "json")]):
-            ttk.Button(g, text=label, command=lambda c=cmd: self.export(c)).grid(row=i // 2, column=1 - i % 2, sticky="ew", padx=2, pady=2)
-        g.columnconfigure(0, weight=1)
-        g.columnconfigure(1, weight=1)
-        ttk.Button(ef, text="📋 نسخ النص", command=self.copy_all).pack(fill="x", pady=(4, 0))
-
-        # ---- منطقة النص (يسار)
-        main = ttk.Frame(body)
-        main.pack(side="left", fill="both", expand=True)
-        nb = ttk.Notebook(main)
-        nb.pack(fill="both", expand=True)
-
-        def make_text(parent):
-            fr = ttk.Frame(parent)
-            t = tk.Text(fr, wrap="word", font=self.text_font, undo=True, padx=12, pady=10, spacing1=4, spacing3=6)
-            sb = ttk.Scrollbar(fr, command=t.yview)
-            t.configure(yscrollcommand=sb.set)
-            sb.pack(side="left", fill="y")
-            t.pack(side="right", fill="both", expand=True)
-            t.tag_configure("rtl", justify="right")
-            t.tag_configure("ts", foreground="#888", font=("Consolas", 10))
-            t.tag_configure("head", font=("Arial", 16, "bold"), foreground="#1f4e79")
-            t.tag_configure("low", background="#fff3cd")
-            return fr, t
-
-        f1, self.text = make_text(nb)
-        f2, self.report = make_text(nb)
-        f3, self.logbox = make_text(nb)
-        self.logbox.configure(font=("Segoe UI", 10))
-        nb.add(f1, text="  النص المُفرَّغ  ")
-        nb.add(f2, text="  التحليل  ")
-        nb.add(f3, text="  السجل  ")
-
-        bot = ttk.Frame(self, padding=(10, 0, 10, 8))
-        bot.pack(fill="x")
-        self.progress = ttk.Progressbar(bot, maximum=100)
-        self.progress.pack(fill="x")
-        self.status = ttk.Label(bot, text="جاهز. أضف ملفاً صوتياً أو سجّل من المايكروفون ثم اضغط «ابدأ التفريغ».", anchor="e")
-        self.status.pack(fill="x")
-
-        self.log(f"مجلد النماذج: {MODELS_DIR}")
-        self.log("ملاحظة: المقاطع المظللة بالأصفر ثقة التفريغ فيها منخفضة وتحتاج مراجعة.")
-
-    # ----- ملفات
-    def add_files(self):
-        paths = filedialog.askopenfilenames(title="اختر ملفات صوتية", filetypes=AUDIO_TYPES)
-        for p in paths:
-            if p not in self.files:
-                self.files.append(p)
-                self.listbox.insert("end", os.path.basename(p))
-
-    def clear_files(self):
-        self.files.clear()
-        self.listbox.delete(0, "end")
-
-    def toggle_record(self):
-        if self.recorder.stream is None:
+    def _dlg(self, kind, **kw):
+        if self._dev:
+            return None
+        import webview
+        fd = getattr(webview, "FileDialog", None)
+        const = getattr(fd, kind) if fd is not None else getattr(webview, kind + "_DIALOG")
+        for opts in (dict(kw, directory=self._last_dir or os.path.expanduser("~")), kw):
             try:
-                self.recorder.start()
+                return self._window.create_file_dialog(const, **opts)
             except Exception as e:
-                messagebox.showerror("خطأ", f"تعذر تشغيل المايكروفون:\n{e}")
-                return
-            self.rec_btn.config(text="⏹ إيقاف التسجيل")
-            self._tick_rec()
-        else:
-            path = self.recorder.stop()
-            self.rec_btn.config(text="🎙 تسجيل من المايكروفون")
-            self.rec_lbl.config(text="")
-            if path:
-                self.files.append(path)
-                self.listbox.insert("end", os.path.basename(path))
-                self.log(f"تم حفظ التسجيل: {path}")
+                log_file("dialog: " + repr(e))
+        return None
 
-    def _tick_rec(self):
-        if self.recorder.stream is not None:
-            self.rec_lbl.config(text=f"● جارٍ التسجيل… {fmt_ts(time.time() - self.recorder.start_time)}")
-            self.after(500, self._tick_rec)
+    # ----- الملفات
+    def _file_obj(self, p):
+        return {"id": uuid.uuid4().hex[:10], "path": p, "name": os.path.basename(p), "size": os.path.getsize(p) if os.path.exists(p) else 0,
+                "duration": round(media_duration(p), 2), "start": None, "end": None, "status": "ready"}
 
-    # ----- تشغيل
-    def start(self):
-        if not self.files:
-            messagebox.showinfo("تنبيه", "أضف ملفاً صوتياً واحداً على الأقل.")
-            return
-        if self.worker and self.worker.is_alive():
-            return
-        self._save()
-        self.results = []
-        self.text.delete("1.0", "end")
-        self.report.delete("1.0", "end")
-        self.stop_event.clear()
-        self.start_btn.config(state="disabled")
-        self.stop_btn.config(state="normal")
-        opts = {"vad": self.vad.get(), "beam": 5, "custom_words": self.custom_words.get().strip()}
-        args = (list(self.files), self.model_var.get().strip(), self.use_gpu.get(), self.dialect.get(), opts, float(self.pause_gap.get()))
-        self.worker = threading.Thread(target=self._run, args=args, daemon=True)
-        self.worker.start()
+    @safe
+    def pick_files(self):
+        res = self._dlg("OPEN", allow_multiple=True, file_types=(
+            "ملفات صوت وفيديو (*.mp3;*.wav;*.m4a;*.ogg;*.opus;*.flac;*.aac;*.wma;*.amr;*.mp4;*.mkv;*.mov;*.avi;*.webm;*.3gp)", "كل الملفات (*.*)"))
+        paths = list(res) if isinstance(res, (list, tuple)) else ([res] if res else [])
+        if paths:
+            self._last_dir = os.path.dirname(paths[0])
+        return self.add_paths(paths)
 
+    @safe
+    def add_paths(self, paths):
+        known = {f["path"] for f in self._files}
+        exts = (".mp3", ".wav", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".wma", ".amr", ".mp4", ".mkv", ".mov", ".avi", ".webm", ".3gp", ".mpeg", ".mpg", ".m4v")
+        added = 0
+        for p in paths or []:
+            if os.path.isdir(p):
+                for root, _, fs in os.walk(p):
+                    for f in sorted(fs):
+                        q = os.path.join(root, f)
+                        if f.lower().endswith(exts) and q not in known:
+                            self._files.append(self._file_obj(q)); known.add(q); added += 1
+            elif os.path.isfile(p) and p not in known:
+                self._files.append(self._file_obj(p)); known.add(p); added += 1
+        self._save_session()
+        return {"added": added, "files": self._files}
+
+    @safe
+    def files(self):
+        return self._files
+
+    @safe
+    def remove_file(self, fid):
+        self._files = [f for f in self._files if f["id"] != fid]
+        self._save_session()
+        return self._files
+
+    @safe
+    def set_range(self, fid, start, end):
+        for f in self._files:
+            if f["id"] == fid:
+                s = float(start) if start not in (None, "") else None
+                e = float(end) if end not in (None, "") else None
+                if s is not None and s <= 0.05:
+                    s = None
+                if e is not None and f["duration"] and e >= f["duration"] - 0.05:
+                    e = None
+                if s is not None and e is not None and e - s < 0.5:
+                    raise ValueError("وقت النهاية يجب أن يكون بعد وقت البداية")
+                if s is not None and f["duration"] and s >= f["duration"]:
+                    raise ValueError("وقت البداية بعد نهاية الملف")
+                f["start"], f["end"] = s, e
+        self._save_session()
+        return self._files
+
+    # ----- التسجيل
+    @safe
+    def toggle_record(self):
+        if self._rec.stream is None:
+            self._rec.start()
+            return {"recording": True}
+        p = self._rec.stop()
+        if p:
+            self.add_paths([p])
+        return {"recording": False, "path": p, "files": self._files}
+
+    @safe
+    def rec_status(self):
+        return {"recording": self._rec.stream is not None, "secs": time.time() - self._rec.start_time if self._rec.stream else 0, "level": self._rec.level}
+
+    # ----- التفريغ
+    @safe
+    def start(self, fids=None):
+        if self._running:
+            return False
+        todo = [f for f in self._files if (not fids or f["id"] in fids)]
+        if not todo:
+            raise RuntimeError("أضف ملفاً صوتياً واحداً على الأقل")
+        self._stop.clear()
+        self._running = True
+        s = self.get_settings()
+        threading.Thread(target=self._run, args=(todo, s), daemon=True).start()
+        return True
+
+    @safe
     def stop(self):
-        self.stop_event.set()
-        self.set_status("جارٍ الإيقاف…")
+        self._stop.set()
+        return True
 
-    def _run(self, files, model, gpu, dialect, opts, gap):
-        log = lambda m: self.q.put(("log", m))
+    def _run(self, todo, s):
+        log = lambda m: self._ev("log", m)
         try:
-            self.q.put(("status", "جارٍ تحميل النموذج…"))
-            def dl_progress(pct, msg):
-                self.q.put(("progress", pct))
-                self.q.put(("status", msg))
-            self.engine.load(model, gpu, log, dl_progress)
-            for idx, path in enumerate(files, 1):
-                if self.stop_event.is_set():
+            self._ev("status", "جارٍ تحميل النموذج…")
+
+            def dl(pct, msg):
+                self._ev("progress", pct)
+                self._ev("status", msg)
+            self._engine.load(s["model"], s["gpu"], log, dl)
+            terms = s.get("terms", "")
+            if s.get("glossary_on"):
+                terms = (terms + "، " + "، ".join(t for _, t in s.get("glossary", []) if t)).strip("، ")
+            opts = {"vad": s["vad"], "beam": 5, "terms": terms}
+            for idx, f in enumerate(todo, 1):
+                if self._stop.is_set():
                     break
-                name = os.path.basename(path)
-                log(f"— بدء تفريغ: {name}")
-                self.q.put(("status", f"تفريغ ({idx}/{len(files)}): {name}"))
-                self.q.put(("live_head", name))
+                f["status"] = "running"
+                log(f"— بدء تفريغ: {f['name']}")
+                self._ev("status", f"تفريغ ({idx}/{len(todo)}): {f['name']}")
+                rid = uuid.uuid4().hex[:10]
+                res = {"id": rid, "fid": f["id"], "name": f["name"], "path": f["path"], "title": os.path.splitext(f["name"])[0], "speaker": "",
+                       "start": f["start"], "end": f["end"], "duration": 0, "segments": []}
+                self._results = [r for r in self._results if r["fid"] != f["id"]]
+                self._results.append(res)
+                self._ev("head", {k: v for k, v in res.items() if k != "segments"})
                 t0 = time.time()
+                seq = [0]
 
                 def progress(pct, seg):
-                    self.q.put(("progress", pct))
-                    self.q.put(("live", seg))
+                    if s.get("glossary_on"):
+                        seg["text"], _ = apply_glossary(seg["text"], s.get("glossary"))
+                    seg["id"] = seq[0]
+                    seq[0] += 1
+                    res["segments"].append(seg)
+                    self._ev("progress", pct)
+                    self._ev("seg", {"rid": rid, "seg": seg})
 
-                segs, dur = self.engine.transcribe(path, dialect, opts, progress, log, self.stop_event)
-                turns = group_turns(segs, gap)
-                a = analyze(segs, dur)
-                res = {"name": name, "path": path, "segments": segs, "turns": turns, "analysis": a}
-                self.results.append(res)
-                log(f"✓ انتهى «{name}» خلال {fmt_ts(time.time() - t0)} — اللهجة المقدّرة: {a['dialect']}")
-                if self.autosave.get() and segs:
+                segs, dur = self._engine.transcribe(f["path"], s["dialect"], opts, progress, log, self._stop, f["start"], f["end"])
+                res["duration"] = dur
+                f["status"] = "done" if not self._stop.is_set() else "ready"
+                a = analyze(res["segments"], dur)
+                log(f"✓ انتهى «{f['name']}» خلال {fmt_ts(time.time() - t0)} — اللهجة المقدّرة: {a['dialect']}")
+                self._ev("filedone", {"rid": rid, "duration": dur})
+                if s.get("autosave") and res["segments"]:
                     try:
-                        out = os.path.splitext(path)[0] + "_تفريغ.txt"
-                        export_txt(out, [res], self.show_ts.get())
+                        out = os.path.splitext(f["path"])[0] + "_تفريغ.txt"
+                        export_txt(out, [res], s.get("ts", True), float(s.get("pause_gap", 1.5)))
                         log(f"حُفظ: {out}")
                     except Exception as e:
                         log(f"تعذر الحفظ التلقائي: {e}")
-            self.q.put(("done", None))
+                self._save_session()
+            self._ev("done")
         except Exception as e:
+            log_file(traceback.format_exc())
             log(traceback.format_exc())
-            self.q.put(("error", str(e)))
+            self._ev("error", str(e))
+        finally:
+            for f in todo:
+                if f["status"] == "running":
+                    f["status"] = "ready"
+            self._running = False
+            self._save_session()
 
-    def _poll(self):
-        try:
-            while True:
-                kind, val = self.q.get_nowait()
-                if kind == "log":
-                    self.log(val)
-                elif kind == "status":
-                    self.set_status(val)
-                elif kind == "progress":
-                    self.progress["value"] = val
-                elif kind == "live_head":
-                    self.text.insert("end", f"\n{val}\n", ("head", "rtl"))
-                elif kind == "live":
-                    self._insert_seg(val)
-                    self.text.see("end")
-                elif kind == "done":
-                    self._finish("اكتمل التفريغ ✓")
-                    self.render()
-                elif kind == "error":
-                    self._finish("حدث خطأ")
-                    messagebox.showerror("خطأ", f"حدث خطأ أثناء التفريغ:\n{val}\n\nراجع تبويب «السجل» للتفاصيل.")
-        except queue.Empty:
-            pass
-        self.after(100, self._poll)
+    @safe
+    def poll(self):
+        with self._lock:
+            ev, self._events = self._events, []
+        rec = {"recording": self._rec.stream is not None, "secs": time.time() - self._rec.start_time if self._rec.stream else 0, "level": self._rec.level}
+        return {"events": ev, "running": self._running, "rec": rec}
 
-    def _finish(self, msg):
-        self.start_btn.config(state="normal")
-        self.stop_btn.config(state="disabled")
-        self.progress["value"] = 100 if msg.startswith("اكتمل") else self.progress["value"]
-        self.set_status(msg)
+    # ----- النتائج والتحرير
+    @safe
+    def results(self):
+        return self._results
 
-    def _insert_seg(self, s, end=None):
-        if self.show_ts.get():
-            self.text.insert("end", f"[{fmt_ts(s['start'])}] ", ("ts", "rtl"))
-        tags = ("rtl", "low") if s.get("confidence", 1) < 0.55 else ("rtl",)
-        self.text.insert("end", s["text"] + "\n", tags)
+    def _res(self, rid):
+        r = next((x for x in self._results if x["id"] == rid), None)
+        if not r:
+            raise KeyError("التفريغ غير موجود")
+        return r
 
-    def render(self):
-        if not self.results:
-            return
-        self.text.delete("1.0", "end")
-        self.report.delete("1.0", "end")
-        for r in self.results:
-            self.text.insert("end", f"{r['name']}\n", ("head", "rtl"))
-            for t in r["turns"]:
-                if self.show_ts.get():
-                    self.text.insert("end", f"[{fmt_ts(t['start'])} - {fmt_ts(t['end'])}]\n", ("ts", "rtl"))
-                for p in t["parts"]:
-                    tags = ("rtl", "low") if p["confidence"] < 0.55 else ("rtl",)
-                    self.text.insert("end", p["text"] + " ", tags)
-                self.text.insert("end", "\n\n", ("rtl",))
-            self.report.insert("end", analysis_report(r["analysis"], r["name"]) + "\n\n", ("rtl",))
+    @safe
+    def update_segment(self, rid, sid, text):
+        r = self._res(rid)
+        for s in r["segments"]:
+            if s["id"] == sid:
+                s["text"] = str(text).strip()
+                s["edited"] = True
+        self._save_session_later()
+        return True
 
-    # ----- تصدير
-    def _current_text_results(self):
-        """يأخذ النص من الشاشة إذا عدّله المستخدم يدوياً (ملف واحد)."""
-        return self.results
+    @safe
+    def update_result(self, rid, fields):
+        r = self._res(rid)
+        for k in ("title", "speaker"):
+            if k in (fields or {}):
+                r[k] = str(fields[k]).strip()
+        self._save_session_later()
+        return True
 
-    def export(self, kind):
-        if not self.results:
-            messagebox.showinfo("تنبيه", "لا يوجد تفريغ لتصديره بعد.")
-            return
+    @safe
+    def set_para_break(self, rid, sid, on):
+        """فرض بداية فقرة جديدة عند جملة معينة (أو إلغاء ذلك/دمجها مع ما قبلها)."""
+        r = self._res(rid)
+        for s in r["segments"]:
+            if s["id"] == sid:
+                s["para"] = bool(on) if on is not None else None
+        self._save_session_later()
+        return True
+
+    @safe
+    def remove_result(self, rid):
+        self._results = [r for r in self._results if r["id"] != rid]
+        self._save_session()
+        return True
+
+    @safe
+    def apply_glossary_now(self, rid=None):
+        rules = self._settings.get("glossary", [])
+        n = 0
+        for r in self._results:
+            if rid and r["id"] != rid:
+                continue
+            for s in r["segments"]:
+                s["text"], k = apply_glossary(s["text"], rules)
+                n += k
+        self._save_session()
+        return {"count": n, "results": self._results}
+
+    @safe
+    def analysis(self, rid):
+        r = self._res(rid)
+        a = analyze(r["segments"], r["duration"])
+        a["low_conf"] = [{"start": s["start"], "text": s["text"], "id": s.get("id")} for s in a["low_conf"]]
+        a["report"] = analysis_report(analyze(r["segments"], r["duration"]), r["name"])
+        return a
+
+    @safe
+    def media_url(self, path, preview=False):
+        if preview:
+            path = preview_wav(path)
+        return self._media.url(path)
+
+    # ----- التصدير
+    @safe
+    def export(self, kind, rids, opts):
+        rs = [r for r in self._results if not rids or r["id"] in rids]
+        if not rs:
+            raise RuntimeError("لا يوجد تفريغ لتصديره بعد")
         ext = {"docx": ".docx", "txt": ".txt", "srt": ".srt", "json": ".json"}[kind]
-        base = os.path.splitext(self.results[0]["name"])[0] + "_تفريغ" + ext
-        path = filedialog.asksaveasfilename(defaultextension=ext, initialfile=base, filetypes=[(kind.upper(), "*" + ext)])
-        if not path:
-            return
-        try:
-            if kind == "docx":
-                export_docx(path, self.results)
-            elif kind == "txt":
-                export_txt(path, self.results, self.show_ts.get())
-            elif kind == "srt":
-                export_srt(path, self.results)
+        base = safe_name(rs[0].get("title") or os.path.splitext(rs[0]["name"])[0]) + ("" if kind == "docx" else "_تفريغ") + ext
+        if self._dev:
+            path = os.path.join(data_dir(), base)
+        else:
+            res = self._dlg("SAVE", save_filename=base, file_types=(f"{kind.upper()} (*{ext})",))
+            path = res[0] if isinstance(res, (list, tuple)) else res
+            if not path:
+                return None
+            if not path.lower().endswith(ext):
+                path += ext
+        self._do_export(kind, path, rs, opts or {})
+        return path
+
+    def _do_export(self, kind, path, rs, o):
+        gap = float(self._settings.get("pause_gap", 1.5))
+        if kind == "docx":
+            export_docx(path, rs, with_ts=o.get("ts", False), gap=gap, with_report=o.get("report", False), font=o.get("font", "Noto Naskh Arabic"),
+                        size=int(o.get("size", 15)), meta=o.get("meta", True))
+        elif kind == "txt":
+            export_txt(path, rs, o.get("ts", True), gap=gap, with_report=o.get("report", True))
+        elif kind == "srt":
+            export_srt(path, rs)
+        else:
+            export_json(path, rs, gap=gap)
+
+    @safe
+    def export_maktaba(self, rids, opts):
+        rs = [r for r in self._results if not rids or r["id"] in rids]
+        if not rs:
+            raise RuntimeError("لا يوجد تفريغ لإرساله")
+        out = []
+        for r in rs:
+            title = (opts or {}).get("title") or r.get("title") or os.path.splitext(r["name"])[0]
+            speaker = (opts or {}).get("speaker") or r.get("speaker") or ""
+            r2 = dict(r, title=title, speaker=speaker)
+            name = safe_name(title + (" - " + speaker if speaker else "")) + ".docx"
+            path = os.path.join(maktaba_inbox(), name)
+            self._do_export("docx", path, [r2], {"ts": (opts or {}).get("ts", False), "report": False, "meta": True, "size": 15})
+            out.append(path)
+        return {"paths": out, "folder": maktaba_inbox(), "maktaba": bool(maktaba_exe())}
+
+    @safe
+    def open_maktaba(self):
+        p = maktaba_exe()
+        if p and sys.platform == "win32":
+            os.startfile(p)
+            return True
+        return False
+
+    @safe
+    def show_in_folder(self, path):
+        if sys.platform == "win32" and path:
+            if os.path.isfile(path):
+                subprocess_popen(f'explorer /select,"{os.path.normpath(path)}"')
             else:
-                export_json(path, self.results)
-            self.set_status(f"تم الحفظ: {path}")
-            if sys.platform == "win32" and messagebox.askyesno("تم", "تم الحفظ. هل تريد فتح الملف؟"):
-                os.startfile(path)
+                os.startfile(path if os.path.isdir(path) else os.path.dirname(path))
+        return True
+
+    @safe
+    def open_file(self, path):
+        if sys.platform == "win32":
+            os.startfile(path)
+        return True
+
+    # ----- حفظ الجلسة
+    def _save_session(self):
+        try:
+            with open(SESSION_FILE, "w", encoding="utf-8") as f:
+                json.dump({"files": self._files, "results": self._results}, f, ensure_ascii=False)
         except Exception as e:
-            messagebox.showerror("خطأ", f"تعذر الحفظ:\n{e}")
+            log_file("session: " + repr(e))
 
-    def copy_all(self):
-        self.clipboard_clear()
-        self.clipboard_append(self.text.get("1.0", "end").strip())
-        self.set_status("تم نسخ النص إلى الحافظة.")
+    _st = None
 
-    # ----- مساعدات
-    def log(self, m):
-        self.logbox.insert("end", f"{datetime.datetime.now():%H:%M:%S}  {m}\n", ("rtl",))
-        self.logbox.see("end")
+    def _save_session_later(self):
+        if self._st:
+            self._st.cancel()
+        self._st = threading.Timer(1.0, self._save_session)
+        self._st.daemon = True
+        self._st.start()
 
-    def set_status(self, m):
-        self.status.config(text=m)
+    def _load_session(self):
+        try:
+            with open(SESSION_FILE, encoding="utf-8") as f:
+                d = json.load(f)
+            self._files = [x for x in d.get("files", []) if os.path.exists(x.get("path", ""))]
+            for x in self._files:
+                x["status"] = "done" if any(r["fid"] == x["id"] for r in d.get("results", [])) else "ready"
+            self._results = d.get("results", [])
+        except Exception:
+            pass
 
-    def _save(self):
-        save_settings({
-            "dialect": self.dialect.get(), "model": self.model_var.get(), "custom_words": self.custom_words.get(),
-            "pause_gap": float(self.pause_gap.get()), "gpu": self.use_gpu.get(), "vad": self.vad.get(),
-            "ts": self.show_ts.get(), "autosave": self.autosave.get(),
-        })
+    @safe
+    def clear_session(self):
+        self._files, self._results = [], []
+        self._save_session()
+        return True
 
-    def _on_close(self):
-        self._save()
-        self.stop_event.set()
-        if self.recorder.stream is not None:
-            try:
-                self.recorder.stop()
-            except Exception:
-                pass
-        self.destroy()
+
+def subprocess_popen(cmd):
+    import subprocess
+    subprocess.Popen(cmd)
+
+
+def selftest(out_path):
+    lines = []
+    try:
+        import numpy as np
+        tmp = os.path.join(data_dir(), "selftest")
+        os.makedirs(tmp, exist_ok=True)
+        wav = os.path.join(tmp, "test.wav")
+        t = np.arange(SR * 12) / SR
+        with wave.open(wav, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+            w.writeframes((np.sin(2 * np.pi * 440 * t) * 8000).astype(np.int16).tobytes())
+        a = load_audio(wav)
+        lines.append(("OK   " if abs(len(a) / SR - 12) < .1 else "FAIL ") + f"decode {len(a) / SR:.1f}s")
+        lines.append(("OK   " if abs(media_duration(wav) - 12) < .2 else "FAIL ") + f"duration {media_duration(wav):.1f}")
+        txt, n = apply_glossary("قال صلى الله عليه و سلم انشاء الله", DEFAULT_GLOSSARY)
+        lines.append(("OK   " if n == 2 and "وسلم" in txt and "إن شاء الله" in txt else "FAIL ") + "glossary " + txt)
+        fake = FakeEngine()
+        ev = threading.Event()
+        segs, d = fake.transcribe(wav, "الفصحى", {}, lambda p, s: None, lambda m: None, ev, 3, 9)
+        lines.append(("OK   " if segs and segs[0]["start"] >= 3 and segs[-1]["end"] <= 9.01 else "FAIL ") + f"range {segs[0]['start'] if segs else '-'}..{segs[-1]['end'] if segs else '-'}")
+        for i, s in enumerate(segs):
+            s["id"] = i
+        r = {"id": "x", "name": "test.wav", "title": "اختبار", "speaker": "الشيخ", "start": 3, "end": 9, "duration": d, "segments": segs}
+        p = os.path.join(tmp, "out.docx")
+        export_docx(p, [r], gap=1.5)
+        segs[1]["para"] = True
+        n2 = len(paragraphs(segs, 1.5))
+        lines.append(("OK   " if n2 >= 2 else "FAIL ") + f"paragraphs {n2}")
+        lines.append(("OK   " if os.path.getsize(p) > 5000 else "FAIL ") + f"docx {os.path.getsize(p)}")
+        import faster_whisper  # noqa: F401
+        lines.append("OK   import faster_whisper")
+    except Exception as e:
+        lines.append("FAIL " + repr(e))
+    try:
+        import webview  # noqa: F401
+        lines.append("OK   import webview")
+    except Exception as e:
+        lines.append("FAIL import webview: " + repr(e))
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def run_dev(port=8767):
+    from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+    api = Api(dev=True)
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            p = self.path.split("?")[0].lstrip("/") or "index.html"
+            f = resource_path(*p.split("/"))
+            if not os.path.isfile(f):
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(f)[0] or "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(open(f, "rb").read())
+
+        def do_POST(self):
+            name = self.path.split("/api/")[-1]
+            args = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"[]")
+            fn = getattr(api, name, None)
+            res = fn(*args) if fn and not name.startswith("_") else {"__error": "unknown"}
+            out = json.dumps(res, ensure_ascii=False, default=str).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8"); self.end_headers(); self.wfile.write(out)
+
+    print(f"dev on http://127.0.0.1:{port}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 
 def main():
+    if "--selftest" in sys.argv:
+        selftest(sys.argv[sys.argv.index("--selftest") + 1])
+        return
+    if "--dev" in sys.argv:
+        run_dev()
+        return
     if sys.platform == "win32":
         try:
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
-    App().mainloop()
+    import webview
+    api = Api()
+    window = webview.create_window(APP_TITLE + " — تفريغ وتحليل المحاورات الصوتية العربية", url=resource_path("index.html"), js_api=api,
+                                   width=1280, height=820, min_size=(980, 640), background_color="#F6F3EA")
+    api._window = window
+
+    def bind_drop():
+        try:
+            from webview.dom import DOMEventHandler
+
+            def on_drop(e):
+                files = (e.get("dataTransfer") or {}).get("files") or []
+                paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+                if paths:
+                    window.evaluate_js(f"window.onDroppedPaths({json.dumps(paths, ensure_ascii=False)})")
+
+            window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
+            window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+        except Exception as e:
+            log_file("drop bind failed: " + repr(e))
+    window.events.loaded += bind_drop
+
+    def on_closing():
+        api._stop.set()
+        try:
+            if api._rec.stream is not None:
+                api._rec.stop()
+        except Exception:
+            pass
+        api._save_session()
+    window.events.closing += on_closing
+    webview.start(gui="edgechromium", private_mode=False, http_port=free_port(), storage_path=os.path.join(data_dir(), "webview"))
 
 
 if __name__ == "__main__":

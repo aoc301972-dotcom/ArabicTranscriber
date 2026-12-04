@@ -1,7 +1,8 @@
 ; Inno Setup script - ملف تثبيت برنامج مُفرِّغ
 [Setup]
 AppName=مفرغ - تفريغ المحاورات العربية
-AppVersion=1.0.0
+AppVersion=2.0.0
+CloseApplications=force
 AppPublisher=ArabicTranscriber
 DefaultDirName={autopf}\ArabicTranscriber
 DefaultGroupName=مفرغ
@@ -22,6 +23,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "dist\ArabicTranscriber\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+Source: "fonts\NotoNaskhArabic.ttf"; DestDir: "{autofonts}"; FontInstall: "Noto Naskh Arabic"; Flags: onlyifdoesntexist uninsneveruninstall skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\مفرغ - تفريغ المحاورات العربية"; Filename: "{app}\ArabicTranscriber.exe"

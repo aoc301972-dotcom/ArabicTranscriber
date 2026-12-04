@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>مُفرِّغ</title>
+<style>
+@font-face{font-family:"IBM Plex Sans Arabic";src:local("IBM Plex Sans Arabic"),url("fonts/IBMPlexSansArabic-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"IBM Plex Sans Arabic";src:local("IBM Plex Sans Arabic SemiBold"),url("fonts/IBMPlexSansArabic-SemiBold.ttf") format("truetype");font-weight:600 800;font-display:swap}
+@font-face{font-family:"Noto Naskh Arabic";src:local("Noto Naskh Arabic"),url("fonts/NotoNaskhArabic.ttf") format("truetype");font-weight:400 700;font-display:swap}
+:root{--acc:#4a5d23;--acc2:#e7e9d8;--acc3:#3b4a1c;--gold:#b8862b;--gold2:#d4a84a;--gold3:#8a6417;--bd:#e2dccb;--tx:#23261d;--mut:#6b6450;--bg:#f6f3ea;--card:#fffdf8;--err:#a12a1f;--ok:#3b5217;--naskh:"Noto Naskh Arabic","Traditional Arabic",serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;color:var(--tx);background:var(--bg);font-size:14px;overflow:hidden}
+button,input,select,textarea{font-family:inherit;font-size:14px;color:inherit}
+svg.ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+#app{display:grid;grid-template-rows:58px 1fr 66px;grid-template-columns:350px 1fr;height:100vh}
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--acc3);color:#f6f3ea}
+.logo{font-family:var(--naskh);font-weight:700;font-size:22px;display:flex;align-items:center;gap:9px}
+.logo svg.ic{width:28px;height:28px;stroke:var(--gold2);stroke-width:1.6}
+header .sub{color:#cfd4bb;font-size:13px;margin-inline-start:4px}
+.grow{flex:1}
+.btn{border:1px solid #d6cfba;background:var(--card);border-radius:9px;padding:7px 13px;cursor:pointer;display:inline-flex;gap:7px;align-items:center;white-space:nowrap;min-height:36px}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn.pri:hover{background:var(--acc3);color:#fff}
+.btn.gold{background:var(--gold2);border-color:var(--gold2);color:#23261d;font-weight:600}
+.btn.gold:hover{background:#e0b85c;color:#23261d}
+.btn.sm{padding:4px 9px;font-size:12.5px;min-height:30px}
+.btn.ico{padding:4px 7px}
+.btn.danger:hover{border-color:var(--err);color:var(--err)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.on{background:var(--acc2);border-color:var(--acc);color:var(--acc3)}
+header .btn{background:rgba(246,243,234,.12);border-color:rgba(246,243,234,.25);color:#fff}
+header .btn:hover{background:rgba(246,243,234,.2);color:#fff}
+header .btn.gold{background:var(--gold2);border-color:var(--gold2);color:#23261d}
+header .btn.rec{background:#a12a1f;border-color:#a12a1f}
+#recLvl{width:46px;height:6px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden;display:none}
+#recLvl i{display:block;height:100%;background:#ffd1c9;width:0}
+aside{background:var(--bg);border-left:1px solid var(--bd);overflow:auto;padding:14px 14px 20px;grid-row:2}
+aside h3{font-size:12.5px;color:var(--mut);margin:18px 0 8px;font-weight:600;display:flex;align-items:center;gap:6px}
+aside h3:first-child{margin-top:0}
+aside h3 svg.ic{width:15px;height:15px;color:var(--gold3)}
+#drop{border:2px dashed #cdbf98;border-radius:14px;background:var(--card);padding:22px 12px;text-align:center;color:var(--mut);cursor:pointer;line-height:1.7}
+#drop.hover{border-color:var(--acc);background:var(--acc2)}
+#drop svg.ic{width:36px;height:36px;color:var(--gold);stroke-width:1.4}
+.file{background:var(--card);border:1px solid var(--bd);border-radius:11px;padding:9px 11px;margin-bottom:7px;cursor:pointer}
+.file:hover{border-color:#c9bd98}
+.file.cur{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc2)}
+.file .r1{display:flex;gap:9px;align-items:center}
+.file .icb{width:32px;height:32px;border-radius:8px;background:var(--acc2);color:var(--acc);display:flex;align-items:center;justify-content:center;flex:none}
+.file.done .icb{background:#f3e6c4;color:var(--gold3)}
+.file .nm{font-weight:600;font-size:13px;word-break:break-all;line-height:1.4}
+.file .mt{font-size:11.5px;color:var(--mut);display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px}
+.tagx{font-size:11px;padding:1px 7px;border-radius:20px;background:#f3e6c4;color:#6b4a12;display:inline-flex;gap:3px;align-items:center}
+.tagx svg.ic{width:12px;height:12px}
+.rng{margin-top:8px;padding-top:8px;border-top:1px dashed var(--bd);display:grid;grid-template-columns:1fr 1fr;gap:6px 8px}
+.rng label{font-size:11.5px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+.rng .foot{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+input[type=text],input[type=number],select,textarea{border:1px solid #d6cfba;border-radius:8px;padding:6px 9px;background:#fff;outline:none;min-height:34px}
+input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+input.time{direction:ltr;text-align:center;font-variant-numeric:tabular-nums;width:100%}
+.fld{display:flex;flex-direction:column;gap:4px;margin:7px 0}
+.fld label{font-size:12px;color:var(--mut)}
+.hint{color:var(--mut);font-size:12px;line-height:1.7}
+.check{display:flex;gap:8px;align-items:flex-start;cursor:pointer;line-height:1.5;margin:6px 0;font-size:13px}
+.check input{accent-color:var(--acc);width:16px;height:16px;margin-top:2px;flex:none}
+.runbox{position:sticky;bottom:-20px;background:var(--bg);padding:12px 0 6px;margin-top:10px;border-top:1px solid var(--bd)}
+.runbox .btn.big{width:100%;justify-content:center;padding:11px;font-size:15.5px;border-radius:11px}
+#pbar{height:7px;background:#ece6d4;border-radius:5px;overflow:hidden;margin-top:9px}
+#pbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+#status{font-size:12px;color:var(--mut);margin-top:5px;min-height:18px;line-height:1.6}
+main{grid-row:2;grid-column:2;display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:flex;gap:2px;padding:8px 18px 0;border-bottom:1px solid var(--bd);background:var(--bg);align-items:flex-end}
+.tabs button{border:0;background:transparent;padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;color:var(--mut);display:inline-flex;gap:6px;align-items:center}
+.tabs button.on{color:var(--acc3);border-bottom-color:var(--acc);font-weight:600}
+.tabs .tools{margin-inline-start:auto;display:flex;gap:6px;padding-bottom:6px;align-items:center}
+.pane{flex:1;overflow:auto;padding:20px 24px 40px;display:none;background:#efeadb}
+.pane.on{display:block}
+.empty{text-align:center;color:var(--mut);padding:70px 20px;line-height:1.9}
+.empty svg.ic{width:58px;height:58px;color:var(--gold);stroke-width:1.2}
+.empty h2{font-family:var(--naskh);color:var(--tx);margin:8px 0}
+.doc{max-width:880px;margin:0 auto 22px;background:var(--card);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 24px rgba(60,50,20,.07);padding:22px 40px 26px}
+.doc .dh{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;border-bottom:1px solid #ece6d4;padding-bottom:12px;margin-bottom:14px}
+.doc .dh .ti{flex:1;min-width:240px;display:flex;flex-direction:column;gap:6px}
+.doc .dh input.title{font-family:var(--naskh);font-size:22px;font-weight:700;color:var(--acc3);border:1px solid transparent;background:transparent;padding:2px 6px}
+.doc .dh input.title:hover,.doc .dh input.title:focus{border-color:#d6cfba;background:#fff}
+.doc .dh input.spk{border:1px solid transparent;background:transparent;font-size:13px;color:var(--mut);padding:2px 6px;min-height:28px}
+.doc .dh input.spk:hover,.doc .dh input.spk:focus{border-color:#d6cfba;background:#fff}
+.doc .dh .meta{font-size:12px;color:var(--mut);display:flex;gap:8px;flex-wrap:wrap;padding:0 6px}
+.doc .dh .acts{display:flex;gap:5px;flex-wrap:wrap}
+.txt{font-family:var(--naskh);line-height:2.05;text-align:justify}
+.txt p{margin:0 0 .9em;position:relative}
+.txt .tsb{font-family:"IBM Plex Sans Arabic",sans-serif;font-size:11.5px;color:var(--gold3);background:#f6eccf;border:0;border-radius:20px;padding:1px 8px;margin-inline-end:6px;cursor:pointer;vertical-align:middle;direction:ltr}
+.txt .tsb:hover{background:#eedfb4}
+.notimes .tsb{display:none}
+.sg{outline:none;border-radius:4px;padding:1px 1px;transition:background .15s}
+.sg:hover{background:#f6f1e1}
+.sg:focus{background:#fff8e1;box-shadow:0 0 0 1px #e8d49a}
+.sg.low{text-decoration:underline wavy #d9a440;text-underline-offset:6px;text-decoration-thickness:1px}
+.sg.ed{color:#2e3d10}
+.sg.play{background:#e7e9d8;box-shadow:0 0 0 1px #c8cfa9}
+.live .sg:last-child{animation:fade .6s}
+@keyframes fade{from{background:#f3e6c4}to{background:transparent}}
+.kbd{font-family:Consolas,monospace;background:#fff;border:1px solid var(--bd);border-radius:5px;padding:0 5px;font-size:11.5px;direction:ltr;display:inline-block}
+.keys{max-width:880px;margin:0 auto 12px;font-size:12px;color:var(--mut);display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+/* التحليل */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 14px}
+.stat{background:#f7f2e4;border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:19px;color:var(--acc3)}
+.stat span{font-size:12px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid #d6cfba;border-radius:20px;padding:3px 10px;background:#fff;font-size:12.5px}
+.lowl{margin:0;padding:0;list-style:none}
+.lowl li{padding:7px 10px;border-radius:8px;cursor:pointer;font-family:var(--naskh);font-size:16px;line-height:1.8}
+.lowl li:hover{background:#f6f1e1}
+.lowl li .kbd{margin-inline-end:8px}
+#logBox{font-family:Consolas,"IBM Plex Sans Arabic",monospace;font-size:12.5px;line-height:1.9;white-space:pre-wrap;max-width:980px;margin:0 auto;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:14px 18px;min-height:200px}
+/* المشغل */
+footer{grid-column:1/-1;background:var(--card);border-top:1px solid var(--bd);display:flex;align-items:center;gap:10px;padding:0 16px}
+footer .pl{width:44px;height:44px;border-radius:50%;border:0;background:var(--acc);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
+footer .pl:hover{background:var(--acc3)}
+footer .pl svg.ic{width:20px;height:20px;fill:#fff}
+#pName{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--mut)}
+#seek{flex:1;accent-color:var(--gold);direction:ltr}
+#pTime{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--mut);direction:ltr;min-width:110px;text-align:center}
+#speed{min-height:32px;padding:3px 6px}
+/* النوافذ */
+#modal{position:fixed;inset:0;background:rgba(20,22,15,.4);display:none;align-items:center;justify-content:center;z-index:100}
+#modal.show{display:flex}
+#modal .box{background:var(--card);border-radius:14px;padding:20px 22px;width:min(640px,94vw);max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+#modal h2{margin:0 0 12px;font-size:18px;font-family:var(--naskh);color:var(--acc3)}
+#modal .foot{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.gl{width:100%;border-collapse:collapse}
+.gl td{padding:3px}
+.gl input{width:100%}
+.gl td:nth-child(2){width:24px;text-align:center;color:var(--mut)}
+.gl td:last-child{width:38px}
+.seg2{display:flex;gap:6px;flex-wrap:wrap}
+#toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%) translateY(20px);background:#23261d;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none;z-index:200;display:flex;gap:10px;align-items:center;max-width:80vw;flex-wrap:wrap}
+#toast.show{opacity:1;transform:translateX(-50%)}
+#toast.act{pointer-events:auto}
+#toast button{border:0;background:var(--gold2);color:#23261d;border-radius:7px;padding:5px 10px;cursor:pointer;font-family:inherit}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="logo"><i data-ic="logo"></i>مُفرِّغ</div>
+  <span class="sub">تفريغ المحاورات والدروس العربية وتحريرها</span>
+  <div class="grow"></div>
+  <button class="btn gold" id="bAdd"><i data-ic="plus"></i>إضافة ملفات</button>
+  <button class="btn" id="bRec"><i data-ic="mic"></i><span id="recTxt">تسجيل</span><span id="recLvl"><i></i></span></button>
+  <button class="btn" id="bGloss"><i data-ic="book"></i>القاموس</button>
+  <button class="btn" id="bExport"><i data-ic="export"></i>تصدير</button>
+  <button class="btn" id="bMaktaba"><i data-ic="library"></i>إلى مكتبة الباحث</button>
+</header>
+
+<aside>
+  <h3><i data-ic="files"></i>الملفات</h3>
+  <div id="files"></div>
+  <h3><i data-ic="sliders"></i>الإعدادات</h3>
+  <div class="fld"><label for="sDialect">اللهجة</label><select id="sDialect"></select></div>
+  <div class="fld"><label for="sModel">نموذج التعرف على الكلام</label><select id="sModel"></select><span class="hint" id="modelNote"></span></div>
+  <div class="fld"><label for="sGap">بداية فقرة جديدة بعد وقفة (ثانية)</label><input type="number" id="sGap" min="0.3" max="10" step="0.1"></div>
+  <label class="check"><input type="checkbox" id="sGloss"> تطبيق قاموس التصحيح تلقائياً</label>
+  <label class="check"><input type="checkbox" id="sGpu"> استخدام كرت الشاشة إن وُجد</label>
+  <label class="check"><input type="checkbox" id="sVad"> تجاهل فترات الصمت والضوضاء</label>
+  <label class="check"><input type="checkbox" id="sAuto"> حفظ ملف نصي تلقائياً بجانب كل ملف</label>
+  <div class="runbox">
+    <button class="btn pri big" id="bStart"><i data-ic="play"></i><span id="startTxt">ابدأ التفريغ</span></button>
+    <button class="btn big danger" id="bStop" style="display:none"><i data-ic="stop"></i>إيقاف</button>
+    <div id="pbar"><i></i></div>
+    <div id="status">جاهز.</div>
+  </div>
+</aside>
+
+<main>
+  <div class="tabs">
+    <button data-tab="tText" class="on"><i data-ic="text"></i>النص</button>
+    <button data-tab="tAna"><i data-ic="chart"></i>التحليل</button>
+    <button data-tab="tLog"><i data-ic="list"></i>السجل</button>
+    <div class="tools">
+      <label class="check" style="margin:0"><input type="checkbox" id="sTs"> التوقيت</label>
+      <label class="check" style="margin:0"><input type="checkbox" id="sFollow" checked> متابعة الصوت</label>
+      <button class="btn sm ico" id="fMinus" title="تصغير الخط" aria-label="تصغير الخط">أ−</button>
+      <button class="btn sm ico" id="fPlus" title="تكبير الخط" aria-label="تكبير الخط">أ+</button>
+    </div>
+  </div>
+  <div class="pane on" id="tText"></div>
+  <div class="pane" id="tAna"></div>
+  <div class="pane" id="tLog"><div id="logBox"></div></div>
+</main>
+
+<footer>
+  <button class="pl" id="pPlay" title="تشغيل / إيقاف (Ctrl+Space)" aria-label="تشغيل"><i data-ic="playf"></i></button>
+  <button class="btn sm ico" id="pBack" title="رجوع ٣ ثوانٍ (Alt+→)" aria-label="رجوع"><i data-ic="back"></i></button>
+  <button class="btn sm ico" id="pFwd" title="تقديم ٣ ثوانٍ (Alt+←)" aria-label="تقديم"><i data-ic="fwd"></i></button>
+  <button class="btn sm ico" id="pRep" title="إعادة الجملة الحالية (Ctrl+R)" aria-label="إعادة الجملة"><i data-ic="repeat"></i></button>
+  <span id="pName">لم يُحمّل صوت</span>
+  <input type="range" id="seek" min="0" max="1000" value="0" aria-label="الموضع">
+  <span id="pTime">0:00 / 0:00</span>
+  <select id="speed" aria-label="السرعة"><option value="0.75">٠٫٧٥×</option><option value="1" selected>١×</option><option value="1.25">١٫٢٥×</option><option value="1.5">١٫٥×</option><option value="2">٢×</option></select>
+  <audio id="audio" preload="metadata"></audio>
+</footer>
+</div>
+<div id="modal"><div class="box" id="mbox"></div></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const AR = n => String(n ?? '').replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+const ICONS = {
+  logo: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8M3 8v4M21 8v4',
+  plus: 'M12 5v14M5 12h14', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4', book: 'M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z',
+  export: 'M12 4v11M7 9l5-5 5 5M5 20h14', library: 'M4 4h3v16H4zM9 4h3v16H9zM14.5 5.2l2.9-.8 3.6 14.4-2.9.8zM3 21h18', files: 'M8 3h8l4 4v12H8zM16 3v4h4M4 7v14h12',
+  sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6', play: 'M7 4l13 8-13 8z', playf: 'M8 5l11 7-11 7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z', stop: 'M6 6h12v12H6z',
+  text: 'M5 6V4h14v2M12 4v16M9 20h6', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  back: 'M11 17l-5-5 5-5M18 17l-5-5 5-5', fwd: 'M13 17l5-5-5-5M6 17l5-5-5-5', repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
+  scissors: 'M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12', x: 'M6 6l12 12M18 6L6 18',
+  wave: 'M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2', check: 'M5 12l5 5 9-10', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', wand: 'M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8l1.4 1.4M17.8 6.2l1.4-1.4M3 21l9-9M12.2 6.2L10.8 4.8'
+};
+const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n] || ''}"/></svg>`;
+$$('i[data-ic]').forEach(i => { i.outerHTML = ic(i.dataset.ic); });
+
+/* ---------- الاتصال بالبرنامج ---------- */
+let ready;
+if (window.pywebview && window.pywebview.api) ready = Promise.resolve();
+else if (window.chrome && window.chrome.webview) ready = new Promise(r => { window.addEventListener('pywebviewready', r); setTimeout(r, 8000); });
+else ready = Promise.resolve();
+async function call(name, ...args) {
+  await ready;
+  let r;
+  if (window.pywebview && window.pywebview.api) r = await window.pywebview.api[name](...args);
+  else r = await (await fetch('/api/' + name, { method: 'POST', body: JSON.stringify(args) })).json();
+  if (r && typeof r === 'object' && r.__error) { toast(r.__error, 6000); throw new Error(r.__error); }
+  return r;
+}
+let toastT;
+function toast(m, ms = 2800, html) { const t = $('#toast'); t.classList.toggle('act', !!html); if (html) t.innerHTML = m; else t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
+function modal(html) { $('#mbox').innerHTML = html; $('#modal').classList.add('show'); }
+function closeModal() { $('#modal').classList.remove('show'); }
+$('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
+const fmtT = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const fmtSize = b => b > 1e9 ? AR((b / 1e9).toFixed(2)) + ' جيجا' : b > 1e6 ? AR((b / 1e6).toFixed(1)) + ' ميجا' : AR(Math.max(1, Math.round(b / 1e3))) + ' كيلو';
+const parseT = v => { v = String(v ?? '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.'); if (!v) return null; let s = 0; for (const p of v.split(':')) { if (isNaN(+p)) return NaN; s = s * 60 + (+p || 0); } return s; };
+
+/* ---------- الحالة ---------- */
+let SET = {}, INFO = {}, FILES = [], RES = [], RUN = false, curFile = null, openRange = new Set();
+
+/* ---------- الإعدادات ---------- */
+function applySet() {
+  $('#sDialect').innerHTML = INFO.dialects.map(d => `<option ${SET.dialect === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  $('#sModel').innerHTML = INFO.models.map(d => `<option ${SET.model === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  $('#modelNote').textContent = INFO.model_notes[SET.model] || 'نموذج مخصص';
+  $('#sGap').value = SET.pause_gap; $('#sGloss').checked = !!SET.glossary_on; $('#sGpu').checked = !!SET.gpu; $('#sVad').checked = !!SET.vad; $('#sAuto').checked = !!SET.autosave; $('#sTs').checked = !!SET.ts;
+  $('#tText').classList.toggle('notimes', !SET.ts);
+  document.documentElement.style.setProperty('--fs', (SET.font_size || 21) + 'px');
+}
+async function saveSet(d) { Object.assign(SET, d); applySet(); try { await call('set_settings', d); } catch (e) { } }
+$('#sDialect').onchange = e => saveSet({ dialect: e.target.value });
+$('#sModel').onchange = e => saveSet({ model: e.target.value });
+$('#sGap').onchange = e => { saveSet({ pause_gap: Math.max(.3, +e.target.value || 1.5) }); renderText(); };
+$('#sGloss').onchange = e => saveSet({ glossary_on: e.target.checked });
+$('#sGpu').onchange = e => saveSet({ gpu: e.target.checked });
+$('#sVad').onchange = e => saveSet({ vad: e.target.checked });
+$('#sAuto').onchange = e => saveSet({ autosave: e.target.checked });
+$('#sTs').onchange = e => saveSet({ ts: e.target.checked });
+$('#fPlus').onclick = () => { saveSet({ font_size: Math.min(40, (SET.font_size || 21) + 2) }); };
+$('#fMinus').onclick = () => { saveSet({ font_size: Math.max(14, (SET.font_size || 21) - 2) }); };
+$$('.tabs [data-tab]').forEach(b => b.onclick = () => { $$('.tabs [data-tab]').forEach(x => x.classList.toggle('on', x === b)); $$('.pane').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab)); if (b.dataset.tab === 'tAna') renderAna(); });
+
+/* ---------- الملفات ---------- */
+function renderFiles() {
+  const F = $('#files');
+  if (!FILES.length) { F.innerHTML = `<div id="drop">${ic('wave')}<br>اسحب ملفات الصوت أو الفيديو إلى هنا<br><span class="hint">أو اضغط لاختيارها</span></div>`; }
+  else F.innerHTML = FILES.map(f => {
+    const r = RES.find(x => x.fid === f.id), rng = f.start != null || f.end != null;
+    return `<div class="file ${f.status} ${curFile === f.id ? 'cur' : ''}" data-f="${f.id}"><div class="r1"><span class="icb">${ic(f.status === 'done' ? 'check' : f.status === 'running' ? 'clock' : 'wave')}</span>
+      <div class="grow" style="min-width:0"><div class="nm">${esc(f.name)}</div><div class="mt">${f.duration ? `<span>${AR(fmtT(f.duration))}</span>` : ''}<span>${fmtSize(f.size)}</span>${rng ? `<span class="tagx">${ic('scissors')}${AR(fmtT(f.start || 0))} ← ${AR(fmtT(f.end ?? f.duration))}</span>` : ''}${f.status === 'running' ? '<span class="tagx">جارٍ التفريغ</span>' : r ? '<span class="tagx">مُفرَّغ</span>' : ''}</div></div>
+      <button class="btn sm ico ${openRange.has(f.id) ? 'on' : ''}" data-rng="${f.id}" title="تفريغ جزء محدد من الصوت" aria-label="تحديد مقطع">${ic('scissors')}</button>
+      <button class="btn sm ico danger" data-rm="${f.id}" title="إزالة" aria-label="إزالة">${ic('x')}</button></div>
+      ${openRange.has(f.id) ? `<div class="rng" data-rbox="${f.id}"><label>من<input type="text" class="time" data-k="start" value="${f.start != null ? fmtT(f.start) : ''}" placeholder="0:00"></label><label>إلى<input type="text" class="time" data-k="end" value="${f.end != null ? fmtT(f.end) : ''}" placeholder="${fmtT(f.duration)}"></label>
+        <div class="foot"><button class="btn sm" data-here="start" title="موضع المشغل الحالي">البداية = الموضع الحالي</button><button class="btn sm" data-here="end">النهاية = الموضع الحالي</button></div>
+        <div class="foot"><button class="btn sm pri" data-rsave="${f.id}">${ic('check')}حفظ</button><button class="btn sm" data-rclear="${f.id}">الملف كاملاً</button><button class="btn sm" data-rplay="${f.id}">${ic('playf')}استماع للبداية</button></div>
+        <div class="hint" style="grid-column:1/-1">اكتب الوقت بصيغة د:ث أو س:د:ث، مثل 12:30 أو 1:05:00.</div></div>` : ''}</div>`;
+  }).join('');
+  const n = FILES.filter(f => f.status !== 'running').length;
+  $('#startTxt').textContent = n > 1 ? `ابدأ تفريغ ${AR(n)} ملفات` : 'ابدأ التفريغ';
+  $('#bStart').disabled = RUN || !FILES.length;
+}
+$('#files').addEventListener('click', async e => {
+  const g = a => e.target.closest(`[data-${a}]`);
+  if (e.target.closest('#drop')) return $('#bAdd').click();
+  if (e.target.closest('.rng input')) return;
+  const rm = g('rm'), rg = g('rng'), sv = g('rsave'), cl = g('rclear'), here = g('here'), rp = g('rplay');
+  if (rm) { FILES = await call('remove_file', rm.dataset.rm); renderFiles(); return; }
+  if (rg) { const id = rg.dataset.rng; openRange.has(id) ? openRange.delete(id) : openRange.add(id); renderFiles(); return; }
+  if (here) { const box = here.closest('.rng'), f = FILES.find(x => x.id === box.dataset.rbox); if (player.path !== f.path) { await loadAudio(f.path, f.name); toast('حُمّل صوت هذا الملف في المشغل — حدّد الموضع ثم اضغط مرة أخرى'); return; } box.querySelector(`[data-k=${here.dataset.here}]`).value = fmtT(A.currentTime); return; }
+  if (sv || cl) {
+    const id = (sv || cl).dataset.rsave || (sv || cl).dataset.rclear, box = $(`[data-rbox="${id}"]`);
+    let s = null, en = null;
+    if (sv) { s = parseT(box.querySelector('[data-k=start]').value); en = parseT(box.querySelector('[data-k=end]').value); if (Number.isNaN(s) || Number.isNaN(en)) return toast('صيغة الوقت غير صحيحة'); }
+    try { FILES = await call('set_range', id, s, en); } catch (er) { return; }
+    openRange.delete(id); renderFiles(); toast(sv && (s != null || en != null) ? 'سيُفرَّغ هذا المقطع فقط ✓' : 'سيُفرَّغ الملف كاملاً'); return;
+  }
+  if (rp) { const f = FILES.find(x => x.id === rp.dataset.rplay); const s = parseT($(`[data-rbox="${f.id}"] [data-k=start]`).value) || 0; await loadAudio(f.path, f.name); A.currentTime = s; A.play(); return; }
+  const card = e.target.closest('.file'); if (!card) return;
+  curFile = card.dataset.f; const f = FILES.find(x => x.id === curFile); renderFiles();
+  loadAudio(f.path, f.name);
+  const r = RES.find(x => x.fid === f.id); if (r) { const d = $(`.doc[data-r="${r.id}"]`); d && d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+});
+$('#files').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.rng input')) { const b = e.target.closest('.rng').querySelector('[data-rsave]'); b && b.click(); } });
+async function addPaths(paths) { if (!paths || !paths.length) return; const r = await call('add_paths', paths); FILES = r.files; renderFiles(); toast(r.added ? `أُضيف ${AR(r.added)} ملف` : 'الملفات موجودة في القائمة'); }
+$('#bAdd').onclick = async () => { const r = await call('pick_files'); if (r && r.files) { FILES = r.files; renderFiles(); } };
+window.onDroppedPaths = paths => { const d = $('#drop'); d && d.classList.remove('hover'); addPaths(paths); };
+document.addEventListener('dragover', e => { e.preventDefault(); const d = $('#drop'); if (d) d.classList.add('hover'); });
+document.addEventListener('drop', e => e.preventDefault());
+
+/* ---------- التسجيل ---------- */
+$('#bRec').onclick = async () => { const r = await call('toggle_record'); if (!r.recording && r.files) { FILES = r.files; renderFiles(); toast('حُفظ التسجيل وأُضيف إلى القائمة'); } pollSoon(); };
+function showRec(rec) {
+  $('#bRec').classList.toggle('rec', rec.recording);
+  $('#recTxt').textContent = rec.recording ? 'إيقاف ' + AR(fmtT(rec.secs)) : 'تسجيل';
+  $('#recLvl').style.display = rec.recording ? 'block' : 'none'; $('#recLvl i').style.width = Math.min(100, rec.level * 100) + '%';
+}
+
+/* ---------- التفريغ ---------- */
+$('#bStart').onclick = async () => { const ok = await call('start'); if (ok) { RUN = true; $('#bStart').style.display = 'none'; $('#bStop').style.display = ''; $('#pbar i').style.width = '0'; $$('.tabs [data-tab=tText]')[0].click(); pollSoon(); } };
+$('#bStop').onclick = () => { call('stop'); $('#status').textContent = 'جارٍ الإيقاف…'; };
+let pollT = null;
+function pollSoon() { clearTimeout(pollT); pollT = setTimeout(poll, 50); }
+async function poll() {
+  clearTimeout(pollT);
+  let r; try { r = await call('poll'); } catch (e) { pollT = setTimeout(poll, 2000); return; }
+  for (const [k, v] of r.events) handleEv(k, v);
+  showRec(r.rec);
+  if (!r.running && RUN) { RUN = false; $('#bStart').style.display = ''; $('#bStop').style.display = 'none'; FILES = await call('files'); RES = await call('results'); renderFiles(); renderText(); }
+  pollT = setTimeout(poll, r.running || r.rec.recording ? 350 : 1500);
+}
+function logLine(m) { const b = $('#logBox'); b.textContent += new Date().toLocaleTimeString('en-GB') + '  ' + m + '\n'; }
+function handleEv(k, v) {
+  if (k === 'log') logLine(v);
+  else if (k === 'status') $('#status').textContent = v;
+  else if (k === 'progress') $('#pbar i').style.width = v.toFixed(1) + '%';
+  else if (k === 'head') { RES = RES.filter(x => x.fid !== v.fid); RES.push(Object.assign(v, { segments: [] })); const f = FILES.find(x => x.id === v.fid); if (f) f.status = 'running'; renderFiles(); renderText(); const d = $(`.doc[data-r="${v.id}"]`); d && d.scrollIntoView({ block: 'start' }); }
+  else if (k === 'seg') { const r = RES.find(x => x.id === v.rid); if (!r) return; r.segments.push(v.seg); appendSeg(r, v.seg); }
+  else if (k === 'filedone') { const r = RES.find(x => x.id === v.rid); if (r) { r.duration = v.duration; const f = FILES.find(x => x.id === r.fid); if (f) f.status = 'done'; renderFiles(); } }
+  else if (k === 'done') { $('#status').textContent = 'اكتمل التفريغ ✓'; $('#pbar i').style.width = '100%'; toast('اكتمل التفريغ ✓ — يمكنك الآن تصحيح النص وأنت تستمع'); }
+  else if (k === 'error') { $('#status').textContent = 'حدث خطأ'; modal(`<h2>تعذر إكمال التفريغ</h2><p style="line-height:1.8">${esc(v)}</p><p class="hint">راجع تبويب «السجل» للتفاصيل.</p><div class="foot"><button class="btn pri" onclick="closeModal()">حسناً</button></div>`); }
+}
+
+/* ---------- المحرر ---------- */
+function paras(r) {
+  const gap = +SET.pause_gap || 1.5, out = []; let prev = null;
+  for (const s of r.segments) {
+    let brk = !prev || s.start - prev.end >= gap;
+    if (s.para === true) brk = true; else if (s.para === false && prev) brk = false;
+    if (brk) out.push([s]); else out[out.length - 1].push(s);
+    prev = s;
+  }
+  return out;
+}
+const segHTML = (r, s) => `<span class="sg ${s.confidence < .55 ? 'low' : ''} ${s.edited ? 'ed' : ''}" contenteditable="true" spellcheck="false" data-r="${r.id}" data-s="${s.id}" data-t="${s.start}">${esc(s.text)}</span> `;
+const paraHTML = (r, ps) => `<p><button class="tsb" data-play="${ps[0].start}" data-r="${r.id}" contenteditable="false" title="تشغيل من هنا">${fmtT(ps[0].start)}</button>${ps.map(s => segHTML(r, s)).join('')}</p>`;
+function docHTML(r) {
+  const rng = r.start != null || r.end != null;
+  return `<div class="doc" data-r="${r.id}"><div class="dh"><div class="ti"><input class="title" data-title="${r.id}" value="${esc(r.title || '')}" placeholder="عنوان التفريغ"><input class="spk" data-spk="${r.id}" value="${esc(r.speaker || '')}" placeholder="اسم المتحدث أو المحاضر (اختياري)">
+    <div class="meta"><span>${esc(r.name)}</span>${r.duration ? `<span>${AR(fmtT(r.duration))}</span>` : ''}${rng ? `<span class="tagx">${ic('scissors')}${AR(fmtT(r.start || 0))} ← ${r.end != null ? AR(fmtT(r.end)) : 'النهاية'}</span>` : ''}<span>${AR(r.segments.length)} جملة</span></div></div>
+    <div class="acts"><button class="btn sm" data-gl="${r.id}" title="تطبيق قاموس التصحيح على هذا النص">${ic('wand')}تصحيح بالقاموس</button><button class="btn sm ico danger" data-del="${r.id}" title="حذف هذا التفريغ" aria-label="حذف">${ic('trash')}</button></div></div>
+    <div class="txt" style="font-size:var(--fs,21px)">${paras(r).map(ps => paraHTML(r, ps)).join('') || '<p class="hint">…</p>'}</div></div>`;
+}
+function renderText() {
+  const T = $('#tText');
+  if (!RES.length) { T.innerHTML = `<div class="empty">${ic('logo')}<h2>لا يوجد تفريغ بعد</h2>أضف ملفاً صوتياً أو سجّل من المايكروفون، ثم اضغط «ابدأ التفريغ».<br><span class="hint">ولتفريغ جزء محدد فقط: اضغط زر المقص بجانب الملف واكتب وقت البداية والنهاية.</span></div>`; return; }
+  T.innerHTML = `<div class="keys"><span><span class="kbd">Ctrl+Space</span> تشغيل/إيقاف</span><span><span class="kbd">Ctrl+نقر</span> تشغيل من الجملة</span><span><span class="kbd">Ctrl+R</span> إعادة الجملة</span><span><span class="kbd">Alt+← →</span> تقديم/رجوع</span><span><span class="kbd">Enter</span> فقرة جديدة</span><span><span class="kbd">Backspace</span> في أول الفقرة: دمجها بما قبلها</span></div>` + RES.map(docHTML).join('');
+  markPlaying(true);
+}
+function appendSeg(r, s) {
+  const d = $(`.doc[data-r="${r.id}"] .txt`); if (!d) return renderText();
+  const ps = paras(r), last = ps[ps.length - 1];
+  if (last.length === 1 || !d.lastElementChild || d.querySelector('.hint')) { if (d.querySelector('.hint')) d.innerHTML = ''; d.insertAdjacentHTML('beforeend', paraHTML(r, last)); }
+  else d.lastElementChild.insertAdjacentHTML('beforeend', segHTML(r, s));
+  d.classList.add('live');
+  if ($('#sFollow').checked && RUN) d.lastElementChild.scrollIntoView({ block: 'nearest' });
+}
+const T = $('#tText');
+T.addEventListener('focusout', async e => {
+  const sg = e.target.closest('.sg'), ti = e.target.closest('[data-title]'), sp = e.target.closest('[data-spk]');
+  if (sg) { const r = RES.find(x => x.id === sg.dataset.r), s = r && r.segments.find(x => x.id === +sg.dataset.s); const v = sg.textContent.replace(/\s+/g, ' ').trim(); if (s && v !== s.text) { s.text = v; s.edited = true; sg.classList.add('ed'); call('update_segment', r.id, s.id, v); } }
+  if (ti || sp) { const id = (ti || sp).dataset.title || (ti || sp).dataset.spk, r = RES.find(x => x.id === id); const f = ti ? { title: ti.value } : { speaker: sp.value }; Object.assign(r, f); call('update_result', id, f); }
+});
+T.addEventListener('keydown', async e => {
+  const sg = e.target.closest('.sg'); if (!sg) return;
+  const r = RES.find(x => x.id === sg.dataset.r), sid = +sg.dataset.s, i = r.segments.findIndex(x => x.id === sid);
+  const caretAt = () => { const se = getSelection(); if (!se.rangeCount) return -1; const rg = se.getRangeAt(0); return rg.collapsed ? rg.startOffset : -1; };
+  if (e.key === 'Enter') {
+    e.preventDefault(); sg.blur();
+    const nx = r.segments[i + 1]; if (!nx) return;
+    nx.para = true; await call('set_para_break', r.id, nx.id, true); rerenderDoc(r, nx.id); return;
+  }
+  if (e.key === 'Backspace' && caretAt() === 0 && sg === sg.parentElement.querySelector('.sg') && i > 0) {
+    e.preventDefault(); sg.blur(); const s = r.segments[i]; s.para = false; await call('set_para_break', r.id, s.id, false); rerenderDoc(r, s.id); return;
+  }
+  if (e.key === 'Escape') sg.blur();
+});
+function rerenderDoc(r, focusId) {
+  const d = $(`.doc[data-r="${r.id}"]`); if (!d) return; d.outerHTML = docHTML(r);
+  const sg = $(`.sg[data-r="${r.id}"][data-s="${focusId}"]`); if (sg) { sg.focus(); const rg = document.createRange(); rg.setStart(sg, 0); rg.collapse(true); const se = getSelection(); se.removeAllRanges(); se.addRange(rg); }
+}
+T.addEventListener('click', async e => {
+  const tb = e.target.closest('[data-play]'), sg = e.target.closest('.sg'), gl = e.target.closest('[data-gl]'), del = e.target.closest('[data-del]');
+  if (tb) { const r = RES.find(x => x.id === tb.dataset.r); await playAt(r, +tb.dataset.play); return; }
+  if (sg && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const r = RES.find(x => x.id === sg.dataset.r); await playAt(r, +sg.dataset.t); return; }
+  if (sg) { const r = RES.find(x => x.id === sg.dataset.r); if (player.path === r.path && A.paused) { A.currentTime = +sg.dataset.t; } return; }
+  if (gl) { const x = await call('apply_glossary_now', gl.dataset.gl); RES = x.results; renderText(); toast(x.count ? `صُحّح ${AR(x.count)} موضعاً ✓` : 'لا توجد مواضع تحتاج تصحيحاً'); return; }
+  if (del) { modal(`<h2>حذف هذا التفريغ؟</h2><p class="hint">يبقى الملف الصوتي في القائمة ويمكنك تفريغه من جديد.</p><div class="foot"><button class="btn pri" id="dOk">حذف</button><button class="btn" onclick="closeModal()">إلغاء</button></div>`); $('#dOk').onclick = async () => { closeModal(); await call('remove_result', del.dataset.del); RES = RES.filter(x => x.id !== del.dataset.del); FILES = await call('files'); renderFiles(); renderText(); }; }
+});
+
+/* ---------- المشغل ---------- */
+const A = $('#audio'), player = { path: null, triedPreview: false };
+async function loadAudio(path, name) {
+  if (player.path === path) return;
+  player.path = path; player.triedPreview = false; $('#pName').textContent = name || '';
+  A.src = await call('media_url', path, false);
+  await new Promise(res => { const done = () => { A.removeEventListener('loadedmetadata', done); A.removeEventListener('error', done); res(); }; A.addEventListener('loadedmetadata', done); A.addEventListener('error', done); setTimeout(done, 4000); });
+}
+A.addEventListener('error', async () => {
+  if (!player.path || player.triedPreview) return;
+  player.triedPreview = true; toast('جارٍ تجهيز الصوت للتشغيل…', 8000);
+  try { const t = A.currentTime; A.src = await call('media_url', player.path, true); A.currentTime = t; toast('الصوت جاهز ✓'); } catch (e) { }
+});
+async function playAt(r, t) { await loadAudio(r.path, r.name); curFile = r.fid; renderFiles(); A.currentTime = t; A.play().catch(() => { }); }
+$('#pPlay').onclick = () => { if (!A.src) return toast('اختر ملفاً من القائمة أو اضغط على توقيت فقرة'); A.paused ? A.play() : A.pause(); };
+$('#pBack').onclick = () => { A.currentTime = Math.max(0, A.currentTime - 3); };
+$('#pFwd').onclick = () => { A.currentTime = A.currentTime + 3; };
+$('#pRep').onclick = () => { const s = curSeg(); if (s) { A.currentTime = s.start; A.play(); } };
+$('#speed').onchange = e => { A.playbackRate = +e.target.value; };
+A.addEventListener('play', () => { $('#pPlay').innerHTML = ic('pause'); });
+A.addEventListener('pause', () => { $('#pPlay').innerHTML = ic('playf'); });
+let seeking = false;
+$('#seek').addEventListener('input', () => { seeking = true; if (A.duration) A.currentTime = $('#seek').value / 1000 * A.duration; });
+$('#seek').addEventListener('change', () => { seeking = false; });
+A.addEventListener('timeupdate', () => { if (!seeking && A.duration) $('#seek').value = A.currentTime / A.duration * 1000; $('#pTime').textContent = `${fmtT(A.currentTime)} / ${fmtT(A.duration || 0)}`; markPlaying(); });
+function curSeg() { const r = RES.find(x => x.path === player.path); if (!r) return null; const t = A.currentTime; return r.segments.find(s => t >= s.start - .05 && t < s.end + .25) || null; }
+let lastPlay = null;
+function markPlaying(force) {
+  const r = RES.find(x => x.path === player.path), s = r && curSeg(), key = s ? r.id + ':' + s.id : null;
+  if (key === lastPlay && !force) return; lastPlay = key;
+  $$('.sg.play').forEach(x => x.classList.remove('play'));
+  if (!s) return;
+  const el = $(`.sg[data-r="${r.id}"][data-s="${s.id}"]`); if (!el) return; el.classList.add('play');
+  if ($('#sFollow').checked && !A.paused && document.activeElement !== el && !T.contains(document.activeElement)) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+document.addEventListener('keydown', e => {
+  if ($('#modal').classList.contains('show')) { if (e.key === 'Escape') closeModal(); return; }
+  if ((e.ctrlKey && e.code === 'Space')) { e.preventDefault(); $('#pPlay').click(); }
+  else if (e.ctrlKey && (e.key === 'r' || e.key === 'R' || e.key === 'ق')) { e.preventDefault(); $('#pRep').click(); }
+  else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); $('#pBack').click(); }
+  else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); $('#pFwd').click(); }
+});
+
+/* ---------- التحليل ---------- */
+async function renderAna() {
+  const P = $('#tAna');
+  if (!RES.length) { P.innerHTML = `<div class="empty">${ic('chart')}<h2>لا يوجد تحليل بعد</h2>يظهر هنا تحليل كل تفريغ: المدة، والكلمات، وسرعة الكلام، واللهجة، والمقاطع التي تحتاج مراجعة.</div>`; return; }
+  let h = '';
+  for (const r of RES) {
+    let a; try { a = await call('analysis', r.id); } catch (e) { continue; }
+    h += `<div class="doc"><div class="dh"><div class="ti"><b style="font-family:var(--naskh);font-size:20px;color:var(--acc3)">${esc(r.title || r.name)}</b><div class="meta">${esc(r.name)}</div></div></div>
+      <div class="stats"><div class="stat"><b>${AR(fmtT(a.duration))}</b><span>المدة</span></div><div class="stat"><b>${AR(fmtT(a.speech_time))}</b><span>زمن الكلام</span></div><div class="stat"><b>${AR(a.words)}</b><span>كلمة</span></div><div class="stat"><b>${AR(Math.round(a.wpm))}</b><span>كلمة في الدقيقة</span></div>
+      <div class="stat"><b>${AR(a.segments)}</b><span>جملة</span></div><div class="stat"><b>${AR(a.long_pauses)}</b><span>وقفة طويلة</span></div><div class="stat"><b>${AR(a.questions)}</b><span>سؤال</span></div><div class="stat"><b>${AR(Math.round(a.avg_conf * 100))}٪</b><span>متوسط الثقة</span></div></div>
+      <p><b>اللهجة المقدّرة:</b> ${esc(a.dialect)}</p>
+      ${a.top_words.length ? `<p><b>الكلمات الأكثر تكراراً</b></p><div class="chips">${a.top_words.map(([w, c]) => `<span class="chip">${esc(w)} (${AR(c)})</span>`).join('')}</div>` : ''}
+      ${a.low_conf.length ? `<p style="margin-top:16px"><b>جمل تحتاج مراجعة (${AR(a.low_conf.length)})</b> <span class="hint">— اضغط لسماعها</span></p><ul class="lowl">${a.low_conf.map(s => `<li data-lr="${r.id}" data-lt="${s.start}" data-ls="${s.id}"><span class="kbd">${fmtT(s.start)}</span>${esc(s.text)}</li>`).join('')}</ul>` : ''}</div>`;
+  }
+  P.innerHTML = h;
+}
+$('#tAna').addEventListener('click', async e => {
+  const li = e.target.closest('[data-lr]'); if (!li) return;
+  const r = RES.find(x => x.id === li.dataset.lr); $$('.tabs [data-tab=tText]')[0].click(); await playAt(r, +li.dataset.lt);
+  const sg = $(`.sg[data-r="${r.id}"][data-s="${li.dataset.ls}"]`); if (sg) { sg.scrollIntoView({ block: 'center' }); sg.focus(); }
+});
+
+/* ---------- القاموس ---------- */
+$('#bGloss').onclick = () => {
+  const rows = (SET.glossary || []).map(([a, b]) => row(a, b)).join('');
+  function row(a = '', b = '') { return `<tr><td><input type="text" value="${esc(a)}" placeholder="كما يُكتب خطأً"></td><td>←</td><td><input type="text" value="${esc(b)}" placeholder="الصواب"></td><td><button class="btn sm ico danger" data-delrow aria-label="حذف">${ic('x')}</button></td></tr>`; }
+  modal(`<h2>قاموس التصحيح</h2>
+  <p class="hint">كل سطر يُصحَّح تلقائياً بعد التفريغ. المطابقة لا تتأثر بالتشكيل ولا بالهمزات ولا بالتاء المربوطة والهاء.</p>
+  <table class="gl"><tbody id="glRows">${rows}</tbody></table>
+  <button class="btn sm" id="glAdd" style="margin-top:6px">${ic('plus')}إضافة تصحيح</button>
+  <div class="fld" style="margin-top:14px"><label>أسماء ومصطلحات تساعد النموذج على كتابتها صحيحة من البداية (افصل بينها بفاصلة)</label><textarea id="glTerms" rows="3" dir="rtl">${esc(SET.terms || '')}</textarea></div>
+  <div class="foot"><button class="btn pri" id="glSave">${ic('check')}حفظ</button><button class="btn" id="glApply">حفظ وتطبيق على كل النصوص الحالية</button><button class="btn" onclick="closeModal()">إلغاء</button></div>`);
+  $('#glAdd').onclick = () => { $('#glRows').insertAdjacentHTML('beforeend', row()); $('#glRows tr:last-child input').focus(); };
+  $('#glRows').onclick = e => { const b = e.target.closest('[data-delrow]'); if (b) b.closest('tr').remove(); };
+  const collect = () => $$('#glRows tr').map(tr => $$('input', tr).map(i => i.value.trim())).filter(([a, b]) => a && b);
+  $('#glSave').onclick = async () => { await saveSet({ glossary: collect(), terms: $('#glTerms').value.trim() }); closeModal(); toast('حُفظ القاموس ✓'); };
+  $('#glApply').onclick = async () => { await saveSet({ glossary: collect(), terms: $('#glTerms').value.trim() }); closeModal(); const x = await call('apply_glossary_now', null); RES = x.results; renderText(); toast(x.count ? `صُحّح ${AR(x.count)} موضعاً ✓` : 'لا توجد مواضع تحتاج تصحيحاً'); };
+};
+
+/* ---------- التصدير ---------- */
+function pickResults() { return RES.length > 1 ? `<div class="fld"><label>ما الذي يُصدَّر؟</label><select id="xWhich"><option value="all">كل التفريغات (${AR(RES.length)})</option>${RES.map(r => `<option value="${r.id}">${esc(r.title || r.name)}</option>`).join('')}</select></div>` : ''; }
+const which = () => { const v = $('#xWhich') ? $('#xWhich').value : 'all'; return v === 'all' ? null : [v]; };
+function savedToast(path, msg) { toast(`${esc(msg)} <button onclick="call('show_in_folder', ${esc(JSON.stringify(path))})">فتح المجلد</button><button onclick="call('open_file', ${esc(JSON.stringify(path))})">فتح الملف</button>`, 9000, true); }
+$('#bExport').onclick = () => {
+  if (!RES.length) return toast('لا يوجد تفريغ لتصديره بعد');
+  modal(`<h2>تصدير التفريغ</h2>${pickResults()}
+  <div class="fld"><label>الصيغة</label><div class="seg2" id="xKind"><button class="btn on" data-k="docx">Word منسق</button><button class="btn" data-k="txt">نص TXT</button><button class="btn" data-k="srt">ترجمة SRT</button><button class="btn" data-k="json">JSON</button></div></div>
+  <div id="xOpts"><label class="check"><input type="checkbox" id="xTs"> التوقيت في بداية كل فقرة</label><label class="check"><input type="checkbox" id="xRep"> إلحاق تقرير التحليل</label>
+  <div class="fld" id="xFontBox"><label>خط Word</label><select id="xFont"><option>Noto Naskh Arabic</option><option>Traditional Arabic</option><option>Amiri</option><option>Simplified Arabic</option><option>Arial</option></select></div></div>
+  <div class="foot"><button class="btn pri" id="xGo">${ic('export')}تصدير</button><button class="btn" onclick="closeModal()">إلغاء</button></div>`);
+  let kind = 'docx';
+  $('#xKind').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; kind = b.dataset.k; $$('#xKind .btn').forEach(x => x.classList.toggle('on', x === b)); $('#xOpts').style.display = kind === 'srt' || kind === 'json' ? 'none' : ''; $('#xFontBox').style.display = kind === 'docx' ? '' : 'none'; };
+  $('#xGo').onclick = async () => { const o = { ts: $('#xTs').checked, report: $('#xRep').checked, font: $('#xFont').value }; const w = which(); closeModal(); const p = await call('export', kind, w, o); if (p) savedToast(p, 'تم التصدير ✓'); };
+};
+$('#bMaktaba').onclick = () => {
+  if (!RES.length) return toast('لا يوجد تفريغ لإرساله بعد');
+  const r0 = RES[RES.length - 1];
+  modal(`<h2>إرسال إلى مكتبة الباحث</h2>
+  <p class="hint">يُحفظ التفريغ ملف Word منسقاً (عنوان، وبيانات، وفقرات) في مجلد خاص، لتضيفه إلى مكتبة الباحث فيصبح قابلاً للبحث والقراءة والتوثيق.</p>
+  ${pickResults()}
+  <div class="fld"><label>العنوان</label><input type="text" id="mkTitle" value="${esc(r0.title || '')}"></div>
+  <div class="fld"><label>المتحدث / المحاضر (يصبح «المؤلف» في المكتبة)</label><input type="text" id="mkSpk" value="${esc(r0.speaker || '')}"></div>
+  <label class="check"><input type="checkbox" id="mkTs"> إبقاء التوقيت في بداية كل فقرة</label>
+  <div class="foot"><button class="btn pri" id="mkGo">${ic('library')}إرسال</button><button class="btn" onclick="closeModal()">إلغاء</button></div>`);
+  const sync = () => { const w = which(); const r = w ? RES.find(x => x.id === w[0]) : null; if (r) { $('#mkTitle').value = r.title || ''; $('#mkSpk').value = r.speaker || ''; } };
+  if ($('#xWhich')) { $('#xWhich').value = r0.id; $('#xWhich').onchange = sync; }
+  $('#mkGo').onclick = async () => {
+    const w = which(), multi = !w || w.length !== 1;
+    const o = { ts: $('#mkTs').checked, title: multi ? '' : $('#mkTitle').value.trim(), speaker: $('#mkSpk').value.trim() };
+    closeModal(); const x = await call('export_maktaba', w, o);
+    modal(`<h2>جاهز للإضافة إلى المكتبة ✓</h2><p style="line-height:1.9">حُفظ ${AR(x.paths.length)} ملف في المجلد:<br><span class="kbd" style="direction:rtl">${esc(x.folder)}</span></p>
+    <p class="hint" style="line-height:1.9">في مكتبة الباحث: اضغط «إضافة كتب» ← «اختيار مجلد» ← اختر هذا المجلد. الملفات المضافة سابقاً لا تتكرر، فيمكنك اختيار المجلد نفسه في كل مرة.</p>
+    <div class="foot">${x.maktaba ? `<button class="btn pri" id="mkOpen">${ic('library')}فتح مكتبة الباحث</button>` : ''}<button class="btn" id="mkFolder">فتح المجلد</button><button class="btn" onclick="closeModal()">إغلاق</button></div>`);
+    if ($('#mkOpen')) $('#mkOpen').onclick = () => { call('open_maktaba'); closeModal(); };
+    $('#mkFolder').onclick = () => call('show_in_folder', x.paths[0]);
+  };
+};
+
+/* ---------- البدء ---------- */
+(async () => {
+  INFO = await call('info'); SET = await call('get_settings'); applySet();
+  FILES = await call('files'); RES = await call('results'); renderFiles(); renderText();
+  logLine('مجلد النماذج: ' + INFO.models_dir); logLine('الجمل المسطّرة بخط متموج ثقة التفريغ فيها منخفضة وتحتاج مراجعة.');
+  poll();
+})();
+window.MF = { call, get RES() { return RES; }, get FILES() { return FILES; }, addPaths, renderText };
+</script>
+</body>
+</html>
